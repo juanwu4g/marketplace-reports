@@ -30,6 +30,7 @@ D:\marketplace-data\
 │   ├── annual\2026\…
 │   └── custom\2026-07_2026-11\…
 ├── raw\<PF>\<CC>\<store>\<YYYY-MM>\<run>\    downloads (files + run_meta.json + REPORT.md)
+│   └── …\<store>\conciliation\p<from>-<to>\  MercadoLibre Conciliación reports of one date range (+ meta.json)
 ├── results\<PF>\<CC>\<store>\<YYYY-MM>\      monthly results, one file per version
 ├── work\                                     intermediate files (cleaning pipeline output)
 └── logs\

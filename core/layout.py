@@ -187,6 +187,25 @@ def run_folders_for_month(store, month, base=None, config_path=None):
             if RUN_MONTH_RE.search(n) and month_of_run(n) == month and tag in n]
 
 
+CONCILIATION = "conciliation"
+
+
+def conciliation_root(store, config_path=None):
+    """Where a MercadoLibre store's Conciliación downloads live: one folder per
+    date range (platforms/mercadolibre/conciliation/periods.folder_name).
+
+    Next to the monthly run folders but never among them: neither this folder's
+    name nor the range folders' names start with "20", so run_folders() (which
+    lists monthly download runs) passes them by in both layouts."""
+    return os.path.join(store_dir(store, config_path), CONCILIATION)
+
+
+def conciliation_dir(store, name, config_path=None):
+    """Absolute folder of one date range (absolute for the same reason as
+    run_folder: the browser downloads into it)."""
+    return os.path.abspath(os.path.join(conciliation_root(store, config_path), name))
+
+
 # ------------------------------------------------------------------ reports
 
 def reports_root(override=None, config_path=None):
@@ -227,6 +246,16 @@ def period_dir(kind, period, market, override=None, config_path=None):
     if not configured_data_root(config_path):
         root = os.path.join(root, "期间报表")
     return os.path.join(root, kind, period, market_folder(market))
+
+
+def reconciliation_dir(label, market, override=None, config_path=None):
+    """Where the reconciliation workbooks (对账报表) of one range go: label
+    '2026-W48' (a week), '2026-12_月初至今', '2026-11-01_2026-11-30'.
+    v2: <reports>/reconciliation/<label>/<market>; legacy: <flat report
+    folder>/对账报表/<label>/<market>."""
+    root = reports_root(override, config_path)
+    top = "reconciliation" if configured_data_root(config_path) else "对账报表"
+    return os.path.join(root, top, label, market_folder(market))
 
 
 # ------------------------------------------------------------------ results, work, logs

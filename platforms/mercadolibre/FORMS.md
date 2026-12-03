@@ -548,6 +548,106 @@ its download button exists, click it.
 
 ---
 
+## Route 5 — Conciliación (weekly, outside the monthly run)
+
+Facturación → card "Conciliación" (label NUEVO, seen from 2026-09), or directly
+`<seller host>/reconciliations/overview/reports?page=1&type=by_sale%2Cby_money_release`.
+Present on every store checked on 2026-12-02/03: EWTTO_SM (MX), Tecnohub_CL, AIS_CL,
+IDG_PE, IDG01_PE. Code: `platforms/mercadolibre/conciliation/` (`periods.py`,
+`page.py`, `run_downloads.py`); not part of `run_batch` and never read by the
+monthly reports. Files go to `core/layout.conciliation_dir(store, "p<from>-<to>")`,
+i.e. `raw/ML/<CC>/<store>/conciliation/p20261123-20261129/` + `meta.json`.
+
+```
+python -m platforms.mercadolibre.conciliation.run_downloads --stores <store> [--week 2026-W48] [--mtd]
+```
+
+### How it is obtained
+
+1. The list shows the reports generated so far (10 a page, newest first):
+   Período, Tipo de conciliación, Estado, Fecha de creación, Acción.
+2. If the wanted range and type is not there: "Generar reporte" → radio
+   (`#report-type-by-sale` / `#report-type-by-money-release`) → range date picker
+   (`td[data-day="YYYY-MM-DD"] button`, "Mes anterior" to go back) → "Generar
+   reporte". The dialog's hidden input reads `23-11-2026:29-11-2026`.
+3. The row is "GENERANDO REPORTE", then "DISPONIBLE" (7 seconds in Mexico for a
+   week; MercadoLibre also e-mails the account). "Descargar" is a link without
+   an address: real mouse click; the page fetches the file and saves it.
+
+### 16. `Reporte_conciliacion_por_ventas_<DD_MM_YYYY>_a_<DD_MM_YYYY>.xlsx`
+
+Sheet `DAILY_CONCILIATION`; row 1 a note, row 2 group titles, row 3 headers
+(36 columns), data from row 4. One row per **event**, dated `Fecha de la
+operación`: a sale, its later cancellation or refund as a separate row with
+negative amounts on the day it happened, and every non-sale charge of the bill.
+
+| Group | Columns |
+|---|---|
+| Operación | Fecha de la operación, N.º de la operación, Tipo de operación, Estado de la operación, Fecha de la venta, ID del producto, Producto, SKU, Categoría, Tipo de publicación, Venta atribuida a la publicidad, Cantidad de productos, Valor del producto, Descuentos de Mercado Libre \| Rebate (-), Descuento del vendedor para el comprador (-), Detalles de descuentos, Envío pagado por el comprador (+), Costo por ofrecer cuotas pagado por el comprador (+), Monto bruto (=), Beneficios dados por Mercado Libre al comprador |
+| Impuestos | Retenciones, Detalles de impuestos |
+| Cargos cobrados | Monto total de cargos (descuento ya aplicado), Monto total de cargos pospagos, Monto neto después de cargos, Detalles de cargos |
+| Envío | Número del envío, Número del paquete, Método de envío, Monto bruto del envío, Beneficio sobre el envío, Envío pagado por el vendedor |
+| Facturación | Período de facturación, Fecha de cierre |
+| Pago | Detalles del pago, Fecha estimada de liberación |
+
+`Tipo de operación` seen: Venta, Reventa, Publicaciones MClicks (ads), Almacenamiento
+Full, Stock con antigüedad en Full, Colecta Full, Retiro de stock, Incumplimiento en
+el envío a Full, E-Shop, Pago de facturas. `Estado`: Pagado, Cancelado, Parcialmente
+devuelto, Pago requerido. The `Detalles …` columns are text blocks:
+
+```
+{Cargo 1
+ID da tarifa: 73774659738;
+Nombre del cargo : Cargo por venta;
+Monto bruto: $ 557,82;
+Descuento aplicado: $ 0,00;
+Monto neto: $ 557,82;
+Pospago: 0;}
+```
+
+(`{Retención 1 / Tipo: iva; / Valor: $ 108,01;}`, `{Descuento 1 / Tipo: … / Monto del
+descuento pagado por Mercado Libre: … / … por el vendedor: …}`, `{Medio de pago: …;
+Estado: Aprobado; ID: …; Pagado: 2026-11-01;}`.)
+
+### 17. `Reporte_conciliacion_por_liberacion_<DD_MM_YYYY>_a_<DD_MM_YYYY>.xlsx`
+
+Sheet `PAYMENT_RELEASE`, same three header rows, 39 columns. One row per movement
+of the Mercado Pago balance, dated `Fecha de liberación`. Columns as report 16
+with: Fecha de liberación, N.º de la liberación, Fecha de operación (ISO date),
+Detalles de beneficios, Valor bruto (=), Reclamos y devoluciones, and a group
+Factura: Número de CFDI, Detalles de CFDI (`{Factura 1 / Emisión: … / Folio Fiscal
+(UUID): … / Serie: FSMI;}`, on Reventa payments). `Tipo de operación` seen:
+Liberación, Bonificación de liberación (a refund taken back), Liberación individual,
+Liberación de envío, Retiro, Transferencia entre cuentas, Pago de facturas, Impuesto
+al valor agregado, Impuesto sobre la renta, Cashback.
+
+### Things that bite
+
+* **A range that already has a report is not refreshed.** The page answers the
+  request with the existing report ("DUPLICATED"). Ask for a range once it is
+  over; the month to date ends yesterday, so its range is new every day.
+* **At most 31 days, and never today**: data reach yesterday (the country's date).
+* **Closed days hold still, in the sales report**: October generated on 11 Nov and
+  again on 3 Dec — 1,126 rows, no cell differs. In the release report 15 rows
+  changed (`Reclamos y devoluciones` and the net of refund rows: a correction on
+  MercadoLibre's side) and the ad-attribution flag of 665: it is still being adjusted.
+* **Reventa cancellations** stay a positive row with state "Cancelado" (no
+  negative row), unlike direct sales.
+* **Chile was slow**: a week's report was still "GENERANDO" after 10 minutes on
+  2026-12-03 (Mexico: 7 seconds). A report asked for and not ready stays in the
+  list; the next run finds it there and downloads it.
+* The type cell reads "Por venta" in Mexico, "Por operación" in the dialog and
+  elsewhere: only "liberación" is told apart.
+* A download is checked to be a real workbook (zip signature): an error page
+  saved as `.xlsx` is discarded and reported.
+
+Compared with the bill (EWTTO_SM, 2026-10): commission + shipping + return charges
+251,563.53, affiliates 1,143.83, Full storage 11,598.81, collection 9,566.73, E-Shop
+324.00 — all equal to the cent; ads 113,730.11 against 113,928.94 (one Product Ads
+row of 198.83 absent).
+
+---
+
 ## Cross-cutting traps
 
 These are not tied to one form. Each cost a failed run.
@@ -823,3 +923,4 @@ Seen in the panel but not downloaded. Add sections here as they are built.
 | 2026-10-13 | "Ready but the file did not land" reported apart from "not ready"; `adopted_existing_row` caution when MercadoPago shows no new row; `--no-full-stores` / `stores.no_full` |
 | 2026-10-13 | Ventas, Facturación and Notas de crédito headers located by column names instead of fixed rows |
 | 2026-11-11 | Ventas: `Modelo de venta` read (Reventa); the renamed unit-price header accepted under both names |
+| 2026-12-03 | Route 5: Conciliación reports (by sale, by money release) per week and month to date, `platforms/mercadolibre/conciliation/`; outside the monthly run |

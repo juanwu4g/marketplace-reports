@@ -95,6 +95,41 @@ workbook, cell for cell, as before — the golden cases prove it):
 - `report/reventa.py` and `bill_report/reventa.py` are the same file twice (the
   bases never import each other; `tests/test_ml_reventa.py` keeps them identical).
 
+## Conciliación (weekly reconciliation reports)
+
+`conciliation/` is a second, independent product next to the monthly workbook. It
+downloads the two reports of Facturación → Conciliación (by sale, by money
+release; FORMS.md route 5) for any date range up to 31 days and builds a
+values-only reconciliation workbook. The monthly report and its bill basis are
+untouched and stay the official month close.
+
+| Module | Does |
+|---|---|
+| `periods.py` | weeks (Monday to Sunday), month to date, the page's range rules, folder names |
+| `page.py` | the report list, Generar reporte, waiting, the download |
+| `run_downloads.py` | per store and range: reuse the listed report or generate it; `meta.json` |
+| `readers.py` | both files into tables; parses the charge, tax and CFDI text blocks |
+| `model.py` | the figures and the policy (docstring = the rules on the workbook's first sheet) |
+| `workbook.py` | the seven sheets |
+| `run_reports.py` | one workbook per store and one combined per market; opens nothing |
+| `run_weekly.py` | downloads then reports; what `run_weekly.cmd` at the root calls |
+
+```
+run_weekly.cmd --region MX                      # last closed week + month to date, all MX stores
+run_weekly.cmd --region MX --stores A B --week 2026-W48
+run_weekly.cmd --region MX --reports-only       # rebuild workbooks, open nothing
+```
+
+Raw files: `layout.conciliation_dir(store, "p<from>-<to>")`. Workbooks:
+`layout.reconciliation_dir(label, market)`. Things to keep in mind:
+
+- A range that already has a report is not regenerated (the page answers
+  DUPLICATED), so a week is fetched after it has ended in the store's country.
+- The sales report is booked by event date and was identical when regenerated
+  three weeks later; the release report restates claims on a few rows.
+- Cancelled Reventa rows stay positive in the report: `model.py` leaves them out.
+- Each generation e-mails the store's account.
+
 ## Forms not downloaded on purpose
 
 - MercadoPago account statement ("Estados de saldos y movimientos"): the
