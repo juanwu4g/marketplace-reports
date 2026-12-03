@@ -52,7 +52,18 @@ MONEY = ("qty", "valor", "rebate", "desc_seller", "buyer_ship", "benefit", "with
          "postpaid", "net", "gross", "claims")
 DATES = ("date", "sale_date", "release_est")
 TEXT = ("op", "tipo", "estado", "item", "title", "sku", "pack", "ship_method", "bill_period", "release_no", "cfdi")
-REQUIRED = ("date", "op", "tipo", "gross", "withheld", "charged", "postpaid", "net")
+REQUIRED = ("date", "op", "tipo", "gross", "charged", "postpaid", "net")
+# Columns a country may not have: Peru's files carry no withholding and no CFDI
+# (seen 2026-12-03). Their absence reads as 0 / "" and is not reported.
+OPTIONAL = ("withheld", "tax_text", "rebate", "cfdi", "cfdi_text")
+# The same column under another country's heading -> the heading of the maps above.
+ALIASES = {
+    "Monto bruto (=)": "Valor bruto (=)",              # release report, Peru
+    "Número de factura": "Número de CFDI",
+    "Detalles de factura": "Detalles de CFDI",
+    "Aporte de Mercado Libre en promociones": "Descuentos de Mercado Libre | Rebate (-)",
+}
+SPACES_RE = re.compile(r"\s+")
 
 BLOCK_RE = re.compile(r"\{([^{}]*)\}")
 REVERSAL_RE = re.compile(r"^\s*(anulaci[oó]n|bonificaci[oó]n)\b", re.I)
@@ -164,7 +175,9 @@ def _table(path, columns):
             break
     if head is None:
         raise ReportFormatError("找不到表头行（没有「%s」这一列）：%s" % (KEY_HEADER, path))
-    names = [text(v) for v in raw.iloc[head].tolist()]
+    names = [SPACES_RE.sub(" ", text(v)) for v in raw.iloc[head].tolist()]
+    names = [ALIASES[n] if n in ALIASES and ALIASES[n] in columns and ALIASES[n] not in names else n
+             for n in names]
     out, missing = collections.OrderedDict(), []
     body = raw.iloc[head + 1:].reset_index(drop=True)
     for header, key in columns.items():
@@ -190,7 +203,8 @@ def _table(path, columns):
     df["iva"] = tx.map(lambda t: t.get("iva", 0.0))
     df["isr"] = tx.map(lambda t: t.get("isr", 0.0))
     df["tax_other"] = tx.map(lambda t: sum(v for k, v in t.items() if k not in ("iva", "isr")))
-    df.attrs["missing_columns"] = [h for _k, h in missing]
+    df.attrs["missing_columns"] = [h for k, h in missing if k not in OPTIONAL]
+    df.attrs["absent_optional"] = [h for k, h in missing if k in OPTIONAL]
     df.attrs["unknown_columns"] = [n for n in names if n and n not in columns]
     return df
 

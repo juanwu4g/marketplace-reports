@@ -623,6 +623,20 @@ al valor agregado, Impuesto sobre la renta, Cashback.
 
 ### Things that bite
 
+Country differences (seen 2026-12-03 on Tecnohub_CL and IDG_PE):
+
+- **Peru's files have other columns.** No `Retenciones` / `Detalles de impuestos`,
+  no CFDI (`Número de factura` / `Detalles de factura` instead, empty), the release
+  report's gross is `Monto bruto (=)`, one heading has a doubled space, amounts
+  are plain numbers, and ad charges are their own rows of type
+  `Publicaciones MClicks` (postpaid). `readers.ALIASES` / `OPTIONAL` cover it.
+- **Chile's list writes dates in Portuguese** (`1/dez/2026`) with the interface in
+  Spanish. `page.MONTHS` holds both.
+- **A store MercadoLibre has not prepared.** `GET …/api/reports/availability`
+  answers `isProcessed: false` with no data dates; a requested report is listed
+  as generating (API status `SCHEDULED`) and stays so for hours. `page.fetch`
+  asks first and says so at once; the queued report is picked up by a later run.
+
 * **A range that already has a report is not refreshed.** The page answers the
   request with the existing report ("DUPLICATED"). Ask for a range once it is
   over; the month to date ends yesterday, so its range is new every day.

@@ -79,6 +79,35 @@ def test_rows_of_the_report_list():
     assert page.parse_period("1/xyz/2026 a 2/xyz/2026") is None
 
 
+def test_chile_writes_its_list_dates_in_portuguese():
+    got = page.parse_rows([["1/dez/2026 a 2/dez/2026", "Por operación", "GENERANDO REPORTE", "3/dez/2026", "Descargar"]])
+    assert [(r["d0"], r["d1"], r["kind"], r["state"]) for r in got] == [
+        (datetime.date(2026, 12, 1), datetime.date(2026, 12, 2), periods.BY_SALE, page.PENDING)]
+
+
+def test_a_store_meli_has_not_prepared_is_said_at_once_not_waited_for(monkeypatch):
+    class D(object):
+        def set_script_timeout(self, s):
+            pass
+
+        def execute_async_script(self, src, path):
+            return self.answer
+    d = D()
+    d.answer = {"availableToUseExperience": True, "isProcessed": False, "dataStartDate": None}
+    assert page.store_prepared(d) is False
+    d.answer = {"isProcessed": True}
+    assert page.store_prepared(d) is True
+    d.answer = None                                   # the page did not say: carry on as before
+    assert page.store_prepared(d) is True
+    d.answer = {"isProcessed": False}
+    monkeypatch.setattr(page, "open_list", lambda *a, **k: None)
+    monkeypatch.setattr(page, "find", lambda *a, **k: (1, {"state": page.PENDING, "created": ""}))
+    monkeypatch.setattr(page, "wait_ready", lambda *a, **k: pytest.fail("must not wait"))
+    with pytest.raises(page.PageError) as e:
+        page.fetch(d, "https://x", "out", periods.BY_SALE, datetime.date(2026, 11, 23), datetime.date(2026, 11, 29))
+    assert "排队" in str(e.value)
+
+
 def test_date_picker_value_has_no_leading_zeros():
     assert page.picker_value(D(2026, 11, 23), D(2026, 11, 29)) == "23-11-2026:29-11-2026"
     assert page.picker_value(D(2026, 12, 1), D(2026, 12, 2)) == "1-12-2026:2-12-2026"
@@ -152,7 +181,7 @@ def _write(path, sheet, headers, rows):
     ws.append(["Operación"])
     ws.append(headers)
     for r in rows:
-        ws.append([r.get(h) for h in headers])
+        ws.append([r.get(h) for h in headers] if isinstance(r, dict) else list(r))
     wb.save(str(path))
     return str(path)
 
@@ -225,6 +254,37 @@ def test_detail_blocks_are_parsed_with_their_signs():
     assert model.charge_group("Anulación del cargo por venta con afiliados")[0] == "affiliate"
     assert model.charge_group("Cargo por venta")[0] == "commission"
     assert model.charge_group("Cargo por algo nuevo") == ("other:Cargo por algo nuevo", "Cargo por algo nuevo")
+
+
+def test_a_country_without_withholding_and_with_other_headings_reads(tmp_path):
+    """Peru (2026-12-03): no Retenciones, no CFDI, plain numbers, "Monto bruto (=)"
+    in the release report, a doubled space in a heading, ads as their own rows."""
+    cargo = "{Cargo 1\nID da tarifa: 1;\nNombre del cargo: Cargo por venta;\nMonto neto: 16,99;\nPospago: 0;}"
+    ad = ("{Cargo 1\nID da tarifa: 2;\nNombre del cargo: Cargo por campaña de publicidad de Product Ads;\n"
+          "Monto neto: 30,88;\nPospago: 30.88;}")
+    sales = str(tmp_path / "s.xlsx")
+    _write(sales, "DAILY_CONCILIATION",
+           ["Fecha de la operación", "N.º de la operación", "Tipo de operación", "Estado de la operación",
+            "Monto bruto (=)", "Monto total de cargos (descuento ya aplicado)", "Monto total de cargos pospagos",
+            "Monto neto después de cargos", "Detalles de cargos"],
+           [["24/11/2026", "2000019745717562", "Venta", "Pagado", 141.55, 16.99, 0, 124.56, cargo],
+            ["23/11/2026", "76268077282", "Publicaciones MClicks", None, 0, 0, 30.88, 0, ad]])
+    rel = str(tmp_path / "r.xlsx")
+    _write(rel, "PAYMENT_RELEASE",
+           ["Fecha de liberación", "N.º de la operación", "Tipo de operación", "Monto bruto (=)",
+            "Envío pagado por el comprador  (+)", "Reclamos y devoluciones",
+            "Monto total de cargos (descuento ya aplicado)", "Monto total de cargos pospagos",
+            "Monto neto después de cargos", "Número de factura", "Detalles de factura"],
+           [["26/11/2026", "2000019745717562", "Liberación", 141.55, 0, 0, 16.99, 0, 124.56, None, None]])
+    S, R = readers.read_sales(sales), readers.read_releases(rel)
+    assert "Retenciones" not in S.attrs["missing_columns"] and "Retenciones" in S.attrs["absent_optional"]
+    assert "Número de CFDI" not in R.attrs["missing_columns"]
+    M = model.build(S, R, "2026-11-23", "2026-11-29")
+    f = M["total"]["sales"]
+    assert (f["direct_sales"], f["withheld"], f["charged"], f["postpaid"]) == (141.55, 0.0, 16.99, 30.88)
+    assert [k for k, _zh, _a in f["postpaid_lines"]] == ["ads_product"]
+    assert abs(M["total"]["releases"]["release_gross"] - 141.55) < 1e-9
+    assert all(ok for _n, ok, _d in M["checks"][:5])
 
 
 def test_a_file_that_is_not_the_report_is_refused(tmp_path):

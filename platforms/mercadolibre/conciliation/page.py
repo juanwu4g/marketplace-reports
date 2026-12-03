@@ -40,9 +40,17 @@ LIST_PATH = "/reconciliations/overview/reports?page=%d&type=by_sale%%2Cby_money_
 MAX_PAGES = 12                 # 10 reports a page: far more than a year of weeks is on later pages
 READY, PENDING = "ready", "pending"
 
-# Months as the table abbreviates them. Peru writes September "set".
+# Months as the table abbreviates them. Peru writes September "set"; Chile's page
+# (interface in Spanish) writes its dates in Portuguese: "1/dez/2026" (2026-12-03).
 MONTHS = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8,
-          "sep": 9, "set": 9, "sept": 9, "oct": 10, "nov": 11, "dic": 12}
+          "sep": 9, "set": 9, "sept": 9, "oct": 10, "nov": 11, "dic": 12,
+          "jan": 1, "fev": 2, "mai": 5, "out": 10, "dez": 12}
+AVAILABILITY_PATH = "/reconciliations/overview/api/reports/availability"
+JS_AVAILABILITY = """
+var cb = arguments[arguments.length - 1];
+fetch(arguments[0], {credentials: 'include'}).then(function(r){ return r.json(); })
+  .then(function(j){ cb(j); }).catch(function(e){ cb(null); });
+"""
 PERIOD_RE = re.compile(r"(\d{1,2})/([a-záéíóú]+)\.?/(\d{4})\s+a\s+(\d{1,2})/([a-záéíóú]+)\.?/(\d{4})", re.I)
 
 JS_ROWS = """
@@ -88,7 +96,7 @@ def state_of(text):
     t = (text or "").strip().upper()
     if t.startswith("DISPONIBLE"):
         return READY
-    if "GENERANDO" in t or "PROCESANDO" in t or "PENDIENTE" in t:
+    if "GENERANDO" in t or "PROCESANDO" in t or "PENDIENTE" in t or "GERANDO" in t or "PROGRAMADO" in t:
         return PENDING
     return text or ""
 
@@ -124,6 +132,22 @@ def open_list(d, host, page=1, settle=8):
         raise PageError("没有打开「Conciliación」报表页（当前地址 %s）：这家店可能还没有这个功能，"
                         "或者页面没加载出来" % (d.current_url or "")[:120])
     time.sleep(settle)                       # the table fills after the button is there
+
+
+def store_prepared(d):
+    """Whether MercadoLibre has prepared this store's data for the reports (the
+    page's availability answer, `isProcessed`). True when the page does not say:
+    only a clear "no" changes what the run does.
+
+    A store that is not prepared takes the request, lists the report as
+    generating and leaves it there for hours (Tecnohub_CL, 2026-12-03: status
+    SCHEDULED, no data dates), where a prepared store answers in seconds."""
+    try:
+        d.set_script_timeout(30)
+        answer = d.execute_async_script(JS_AVAILABILITY, AVAILABILITY_PATH)
+    except Exception:                        # noqa: BLE001 — not knowing is not a "no"
+        return True
+    return not (isinstance(answer, dict) and answer.get("isProcessed") is False)
 
 
 def rows(d):
@@ -321,6 +345,12 @@ def fetch(d, host, out_dir, kind, d0, d1, timeout=600):
         print("      已申请生成")
     elif hit[1]["state"] == READY:
         print("      列表里已有这份报表（生成于 %s）" % hit[1]["created"])
-    row = hit[1] if hit and hit[1]["state"] == READY else wait_ready(d, host, kind, d0, d1, timeout)
+    if hit and hit[1]["state"] == READY:
+        row = hit[1]
+    elif not store_prepared(d):
+        raise PageError("美客多还没有为这家店准备好对账数据（平台侧处理中）：报表已排队，"
+                        "留在店铺的报表列表里，准备好后下次运行会直接取到")
+    else:
+        row = wait_ready(d, host, kind, d0, d1, timeout)
     name = download(d, row, out_dir)
     return {"file": name, "generated": generated, "created": row["created"]}
