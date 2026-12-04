@@ -1021,6 +1021,8 @@ def parse_args(argv=None):
     ap.add_argument("--max-hours", type=float, default=MAX_HOURS, metavar="N",
                     help="下载这一步最多跑 N 小时，到点掐断并接着出报表"
                          "（默认 %g，0 = 不限）" % MAX_HOURS)
+    ap.add_argument("--no-conciliation", action="store_true",
+                    help="美客多：不在月报之后接着出对账基准财务报表（月结）")
     ap.add_argument("--dry-run", action="store_true",
                     help="只打印会执行什么")
     args = ap.parse_args(argv)
@@ -1313,6 +1315,69 @@ def period_hook(log, args, month, out_dir, units, plan, rec=None):
         return None
 
 
+# 测试给 execute / execute_all 换了假的子进程命令时，月结这一段默认不跑（它的命令是真的，
+# 会去开店）；要测它的测试把这个开关打开，并把 conciliation_plan 换成假的。
+CONCILIATION_WITH_FAKE_PLANS = False
+
+
+def conciliation_plan(unit, month, stores, step, out_dir):
+    from platforms.mercadolibre.conciliation import month_close
+    return month_close.plan(unit, month, stores, step, out_dir)
+
+
+def conciliation_hook(log, args, month, out_dir, unit, stores, run_id, rec, injected=False):
+    """月报出完以后，美客多的国家接着出**对账基准财务报表的月结**：把整月的两份对账报表
+    下回来（--step report 时不下载，只用已有的文件），再出表
+    （platforms/mercadolibre/conciliation/month_close.py）。月度下载刚把这个月的账单取回来，
+    账单关账以后这份报表才会写「正式」。
+
+    和期间报表一样，它出什么事都**不改**这一轮的退出码、不拦别的国家：写进日志；下载没成
+    或出表出错时在 rec["period_notes"] 留一句话，由本月总览列进「需要你处理」。
+    返回 True = 中途被人中止了。"""
+    if getattr(args, "no_conciliation", False) or (injected and not CONCILIATION_WITH_FAKE_PLANS):
+        return False
+    step = runlog.STEP_REPORT
+    try:
+        p = conciliation_plan(unit, month, stores, args.step, out_dir)
+        if p.get("skip"):
+            if "只有美客多" not in p["skip"] and "不出报表" not in p["skip"]:
+                log.info(step, "对账基准财务报表（月结）这次不出：%s" % p["skip"])
+            return False
+        for key, label, cmd in p["commands"]:
+            child = "download" if key.endswith("download") else "report"
+            cstep = runlog.LineClassifier.BASE[child]
+            log.info(cstep, "开始：%s" % label)
+            deadline = time.time() + p["minutes"] * 60 if child == "download" else None
+            r = run_child(log, child, cmd, run_id, deadline=deadline, stores=p["stores"], log_dir=LOG_DIR)
+            code = norm(r["code"])
+            rec["steps"].append({"step": key, "code": code, "seconds": r["seconds"], "ended": r["ended"]})
+            if r["ended"] == "aborted":
+                return True
+            log.write(cstep, runlog.INFO if code == 0 else runlog.WARN if code == 1 else runlog.ERROR,
+                      "%s：退出码 %d，用时 %d 秒" % (label, code, r["seconds"]))
+            note = None
+            if r["ended"] == "deadline":
+                note = "下载整月对账报表超过 %d 分钟被掐断" % p["minutes"]
+            elif child == "download" and code >= 2:
+                note = "下载整月对账报表没成（退出码 %d），这次没有出表" % code
+            elif child == "download" and code == 1:
+                note = "有店铺的整月对账报表没下全，那几家店的报表没出或没更新"
+            elif code >= 2:
+                note = "出表时出错（退出码 %d）" % code
+            if note:
+                rec.setdefault("period_notes", []).append(
+                    "%s 对账基准财务报表（月结）：%s —— 细节在运行日志里；处理好后在「对账报表」页选"
+                    "「整月（月结）」重跑" % (month, note))
+            if child == "download" and (code >= 2 or r["ended"] == "deadline"):
+                break                         # 没下到：现在出表只会是上一次的文件
+    except Exception as e:                                        # noqa: BLE001
+        log.warn(step, "对账基准财务报表（月结）没出（不影响这一轮的月报）：\n" + traceback.format_exc())
+        rec.setdefault("period_notes", []).append(
+            "%s 月报跑完后出对账基准财务报表（月结）时出错（不影响月报）：%s: %s —— 细节在运行日志里"
+            % (month, e.__class__.__name__, str(e)[:160]))
+    return False
+
+
 def execute(args, plan=None):
     """跑一轮。plan 给测试用：换掉真正的子进程命令，流程本身不变。
 
@@ -1329,6 +1394,7 @@ def execute(args, plan=None):
         real = build_plan(args.step, month, args.stores, out_dir,
                           reports_all=args.reports_for == "all",
                           region=region, all_stores=all_stores)
+    injected = plan is not None
     plan = real if plan is None else plan
 
     if args.dry_run:
@@ -1427,6 +1493,10 @@ def execute(args, plan=None):
             if report_ran(steps):
                 periods = period_hook(log, args, month, out_dir, [region], plan,
                                       rec=doc) or []                            # never changes `final`
+                # 美客多：接着出对账基准财务报表的月结（也不改 final）。
+                if conciliation_hook(log, args, month, out_dir, region, stores, run_id, doc,
+                                     injected=injected):
+                    st["aborted"] = True
             # 本月总览 + 唯一的「！需要处理」文件：按这个月全部店铺的实际状态重建。
             # 这一轮的话带上区域标签（和全部国家时一样），清单里才看得出是哪个国家的事。
             refresh_overview(log, args, month, out_dir,
@@ -1697,6 +1767,14 @@ def execute_all(args, plans=None):
             if report_ran(rec["steps"]):
                 live_periods.extend(period_hook(rlog, args, month, out_dir, [r], it["plan"],
                                                 rec=rec) or [])                 # never changes `final`
+                # 美客多的国家：接着出对账基准财务报表的月结（也不改 final）。
+                if conciliation_hook(rlog, args, month, out_dir, r, it["subset"] or it["stores"],
+                                     run_id, rec, injected=plans is not None):
+                    aborted = True
+                    rec.update(status="aborted", exit=6, ended=now())
+                    save()
+                    refresh(rlog)
+                    break
             rec.update(status="done" if final < 2 else "failed", exit=final,
                        ended=now(), alert=alert_path(out_dir, month, r)
                        if final and rec["urgent"] else None)

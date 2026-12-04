@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """「月度报表」—— 全部平台、全部国家月度报表的统一窗口。
 
-「立即运行」「每月自动运行」「期间报表」三页的范围都是同一棵 平台 → 国家（→ 店铺）勾选树
+「立即运行」「自动运行」「期间报表」「对账报表」几页的范围都是同一棵 平台 → 国家（→ 店铺）勾选树
 （core/scope.py + core/scope_picker.py），从 markets.py 和 config.json 算出来：加平台、
 加国家不用改这个文件。
 
@@ -10,7 +10,7 @@
 
     ┌ 顶部横幅：现在在跑什么（国家 · 月份 · 步骤 · 店铺 · 已运行多久）  [中止这一轮] ┐
     ├ 左：三页                         │ 右：运行日志（任何入口起的都能看）        │
-    │   立即运行 / 需要人工处理 / 每月自动运行 │   看哪一轮 · 国家/店铺/级别/查找 · 跟到最新 │
+    │   立即运行 / 需要人工处理 / 自动运行    │   看哪一轮 · 国家/店铺/级别/查找 · 跟到最新 │
     │   / 期间报表 / 对账报表              │                                           │
     └ 底部：报表写到哪 · 用的哪个 Python                                          ┘
 
@@ -117,6 +117,7 @@ class App(object):
         s = E.load_settings()
         # 平台 → 国家 → 店铺 这棵树（markets.py + config.json）和两页各自的勾选。
         self.tree = SC.tree()
+        self.weekly_tree = WC.tree(self.tree)   # 只有美客多：对账报表页和每周任务用
         old = RC.remembered_choice(s)          # 以前记的是一个国家或 ALL
         self.sel = SC.from_settings(s.get("run_scope"), self.tree,
                                     default=SC.from_region_arg(old, self.tree))
@@ -147,7 +148,7 @@ class App(object):
         self.tabs.pack(fill="both", expand=True, padx=(0, S.GAP))
         self.tab_run = self._scrollable_tab(" 立即运行 ")
         self.tab_human = self._scrollable_tab(" 需要人工处理 ")
-        self.tab_sched = self._scrollable_tab(" 每月自动运行 ")
+        self.tab_sched = self._scrollable_tab(" 自动运行 ")
         self.tab_period = self._scrollable_tab(" 期间报表 ")
         self.tab_weekly = self._scrollable_tab(" 对账报表 ")
         self._build_run(self.tab_run)
@@ -297,7 +298,7 @@ class App(object):
             row=0, column=1, padx=(S.SMALL, 0))
         ttk.Button(f, text="恢复默认", command=self._reset_outdir, width=9).grid(
             row=0, column=2, padx=(S.SMALL, 0))
-        hint(f, "可以直接指向共享盘。目录不存在会自动建。每月自动运行也写到这里。"
+        hint(f, "可以直接指向共享盘。目录不存在会自动建。自动运行的任务也写到这里。"
              ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(S.SMALL, 0))
 
         f = section(page, "运行")
@@ -322,7 +323,8 @@ class App(object):
         for b in (self.btn_download, self.btn_report, self.btn_collect):
             b.pack(side="left", padx=(0, S.GAP))
         hint(f, "美客多每家店出两份报表：<店>_<月>_账单基准.xlsx（以账单为准，会计入账用）和 "
-                "<店>_<月>.xlsx（以订单为准，经营分析参考）；全店汇总表也各一份。\n"
+                "<店>_<月>.xlsx（以订单为准，经营分析参考）；全店汇总表也各一份。"
+                "月报出完后还会接着出美客多的对账基准财务报表（整月那一份，在 reconciliation 文件夹里）。\n"
                 "只出报表：用已下载的数据重出，约 1 分钟，不开浏览器，可以随便重跑。"
                 "报表写着“暂定”（智利账单还没关账）时，等关账后点它重出。\n"
                 "补取欠的报表：MercadoPago 有些报表要生成几十分钟；只打开确实欠着报表"
@@ -706,11 +708,13 @@ class App(object):
     # ================================================================ 每月自动运行
 
     def _build_schedule(self, page):
-        ttk.Label(page, text="推荐：一个任务，每月自动跑全部平台和国家", style="Section.TLabel"
+        ttk.Label(page, text="两件事自动做：每月的月度报表，每周的对账报表", style="Section.TLabel"
                   ).pack(anchor="w")
         # 平台和国家从 config / markets.py 来，不在这里写死：加平台、加国家不用改窗口。
-        hint(page, "任务名「%s」：%s，一个跑完接着跑下一个，同一份日志；不会再有两个任务"
-                   "撞车、后一个被跳过的问题。" % (RC.ALL_TASK, RC.platforms_text())
+        hint(page, "每月：任务「%s」跑%s，一个跑完接着跑下一个，同一份日志。月报出完以后，美客多的"
+                   "国家接着出对账基准财务报表的月结（整月那一份），不用另外点。\n"
+                   "每周：任务「%s」出美客多的对账基准财务报表（上周 + 本月至今）。\n"
+                   "两个任务用同一把锁，不会同时跑。" % (RC.ALL_TASK, RC.platforms_text(), WC.TASK)
              ).pack(anchor="w", pady=(2, S.GAP))
 
         f = section(page, "现在是什么状态")
@@ -741,7 +745,7 @@ class App(object):
              ).pack(anchor="w", pady=(2, 0))
         self._sched_scope_changed(dirty=False)
 
-        f = section(page, "什么时候自动跑")
+        f = section(page, "每月什么时候跑")
         s = E.load_settings()
         k = lambda name: RC.sched_key(name, RC.ALL)
         # 每月几号：可以写几天（3, 12, 26）。旧设置只有一个数，照样读得出来。
@@ -765,7 +769,7 @@ class App(object):
                 "后面那次有完整版本时，以最新的完整版本为准（早出一份，账单关账后再出一份定稿）。"
              ).pack(anchor="w", pady=(S.SMALL, 0))
 
-        f = section(page, "操作")
+        f = section(page, "每月：月度报表")
         grid = ttk.Frame(f)
         grid.pack(fill="x")
         self.sched_buttons = []
@@ -785,7 +789,47 @@ class App(object):
                                                     padx=(S.GAP, 0))
             self.sched_buttons.append(b)
 
+        f = section(page, "每周：对账报表")
+        self.weekly_task_head = tk.StringVar(value="正在读取…" if os.name == "nt"
+                                             else "计划任务只在 Windows 上能设置。")
+        self.weekly_task_lbl = ttk.Label(f, textvariable=self.weekly_task_head, font=S.FONT_BOLD,
+                                         wraplength=WRAP, justify="left")
+        self.weekly_task_lbl.pack(anchor="w")
+        self.weekly_task_detail = tk.StringVar(value="")
+        hint(f, var=self.weekly_task_detail).pack(anchor="w", pady=(S.SMALL, 0))
+        self.weekly_hour = tk.IntVar(value=int(s.get("weekly_hour", WC.DEFAULT_HOUR)))
+        self.weekly_minute = tk.IntVar(value=int(s.get("weekly_minute", WC.DEFAULT_MINUTE)))
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(S.GAP, 0))
+        ttk.Label(row, text="每").pack(side="left")
+        self.weekly_day = ttk.Combobox(row, values=[cn for _, cn in WC.WEEKDAYS], width=6,
+                                       state="readonly")
+        self.weekly_day.set(WC.weekday_cn(s.get("weekly_day", WC.DEFAULT_WEEKDAY)))
+        self.weekly_day.pack(side="left", padx=S.SMALL)
+        ttk.Spinbox(row, from_=0, to=23, width=4, format="%02.0f",
+                    textvariable=self.weekly_hour).pack(side="left", padx=(S.GAP, S.SMALL))
+        ttk.Label(row, text=":").pack(side="left")
+        ttk.Spinbox(row, from_=0, to=59, width=4, increment=5, format="%02.0f",
+                    textvariable=self.weekly_minute).pack(side="left", padx=S.SMALL)
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(S.GAP, 0))
+        self.btn_weekly_install = ttk.Button(row, text="设为每周自动运行",
+                                             command=self.do_weekly_install)
+        self.btn_weekly_install.pack(side="left")
+        self.btn_weekly_delete = ttk.Button(row, text="取消每周自动运行",
+                                            command=self.do_weekly_delete)
+        self.btn_weekly_delete.pack(side="left", padx=(S.GAP, 0))
+        self.weekly_task_buttons = [self.btn_weekly_install, self.btn_weekly_delete]
+        hint(f, "跑的是上面「自动跑哪些」里勾上的美客多国家（按整个国家跑）。\n"
+                "要等上一周在当地过完：墨西哥的周日在北京时间周一 14:00 结束，所以排在周一晚上"
+                "或周二凌晨。到点时月度那一轮还在跑，它会等那一轮结束再跑（最多等 8 小时）。"
+                "别排在每月那一轮开始前的一两个小时里：它没跑完，月度那一轮会被跳过。"
+             ).pack(anchor="w", pady=(S.SMALL, 0))
+        self.weekly_state = None
+        self.weekly_task_known = False
+
         f = section(page, "旧任务")
+        self.legacy_section = f
         hint(f, "这个系统早期的版本按国家登记过计划任务。这台电脑上要是还留着，会列在下面；"
                 "不会自动删除 —— 换成上面那个任务之后再删。").pack(anchor="w", pady=(0, S.SMALL))
         self.legacy_box = ttk.Frame(f)
@@ -806,7 +850,9 @@ class App(object):
             self.legacy_rows[name] = (var, b)
             self.legacy_frames[name] = row
 
+        self.legacy_section.pack_forget()
         f = section(page, "这台电脑")
+        self.machine_section = f
         row = ttk.Frame(f)
         row.pack(fill="x")
         b = ttk.Button(row, text="检查这台电脑", command=self.do_check)
@@ -827,7 +873,7 @@ class App(object):
         self.ops.configure(state="disabled")
 
         if os.name != "nt":
-            for b in self.sched_buttons:
+            for b in self.sched_buttons + self.weekly_task_buttons:
                 b.configure(state="disabled")
 
     def log_op(self, line, tag=None):
@@ -950,10 +996,13 @@ class App(object):
                 row.pack(fill="x", pady=1)
             else:
                 row.pack_forget()
+        # 旧任务那一组只在这台电脑上真有旧任务时才出现：没有的时候它只是占地方。
         if legacy:
             self.legacy_none.pack_forget()
+            self.legacy_section.pack(fill="x", pady=(0, S.PAD), before=self.machine_section)
         else:
             self.legacy_none.pack(anchor="w")
+            self.legacy_section.pack_forget()
         # 界面上的时间跟已登记的对齐：有新任务按新任务，只有旧任务按（墨西哥）旧任务。
         ref = main or (ov["legacy"][0][2] if ov["legacy"] else None)
         if ref:
@@ -1500,13 +1549,12 @@ class App(object):
             if mode in boxes:
                 boxes[mode].grid(row=i, column=1, sticky="w", padx=(S.GAP, 0))
                 boxes[mode].bind("<<ComboboxSelected>>", lambda e: self._weekly_changed())
-        hint(f, "上周 + 本月至今：按每个国家当地的日期算（周一到周日）。月中出的都写着“暂定”。\n"
-                "整月（月结）：月度那一轮把这个月的账单下载回来、账单关账之后，报表才写“正式”；"
-                "在那之前出的写“暂定”并说明原因，之后再点一次「只出报表」就会变成正式。"
+        hint(f, "平时不用来这一页：每周那一份由「自动运行」页的每周任务出，整月（月结）那一份由"
+                "每月的月度报表那一轮接着出。这里是手动补跑、重出用的。\n"
+                "整月的报表要等这个月的账单关账并下载回来才写“正式”，在那之前写“暂定”并说明原因。"
              ).pack(anchor="w", pady=(S.SMALL, 0))
 
         f = section(page, "范围（只有美客多）")
-        self.weekly_tree = WC.tree(self.tree)
         self.weekly_picker = ScopePicker(f, with_stores=True, on_change=self._weekly_changed,
                                          height=8)
         self.weekly_picker.pack(fill="x")
@@ -1537,54 +1585,10 @@ class App(object):
         hint(f, "下载并出表：依次打开勾上的店，在美客多后台生成并下载对账报表，然后出表。"
                 "每生成一份，美客多会给店铺邮箱发一封通知邮件。已经下载过的不重复下载。\n"
                 "只出报表：用已下载的文件重出，不开浏览器，约 1 分钟。\n"
-                "进度看右边的运行日志；和月度那一轮不会同时跑（有一轮在跑时这里的按钮是灰的）。\n"
                 "报表写到「立即运行」页「报表输出到」的目录下：reconciliation\\<哪一段>\\<平台-国家>"
-                "（旧布局在「对账报表」文件夹里）。两家店以上的国家另有一份全店汇总。"
+                "（旧布局在「对账报表」文件夹里）。"
              ).pack(anchor="w", pady=(S.SMALL, 0))
 
-        f = section(page, "每周自动运行")
-        self.weekly_task_head = tk.StringVar(value="正在读取…" if os.name == "nt"
-                                             else "计划任务只在 Windows 上能设置。")
-        self.weekly_task_lbl = ttk.Label(f, textvariable=self.weekly_task_head, font=S.FONT_BOLD,
-                                         wraplength=WRAP, justify="left")
-        self.weekly_task_lbl.pack(anchor="w")
-        self.weekly_task_detail = tk.StringVar(value="")
-        hint(f, var=self.weekly_task_detail).pack(anchor="w", pady=(S.SMALL, 0))
-        s = E.load_settings()
-        self.weekly_hour = tk.IntVar(value=int(s.get("weekly_hour", WC.DEFAULT_HOUR)))
-        self.weekly_minute = tk.IntVar(value=int(s.get("weekly_minute", WC.DEFAULT_MINUTE)))
-        row = ttk.Frame(f)
-        row.pack(anchor="w", pady=(S.GAP, 0))
-        ttk.Label(row, text="每").pack(side="left")
-        self.weekly_day = ttk.Combobox(row, values=[cn for _, cn in WC.WEEKDAYS], width=6,
-                                       state="readonly")
-        self.weekly_day.set(WC.weekday_cn(s.get("weekly_day", WC.DEFAULT_WEEKDAY)))
-        self.weekly_day.pack(side="left", padx=S.SMALL)
-        ttk.Spinbox(row, from_=0, to=23, width=4, format="%02.0f",
-                    textvariable=self.weekly_hour).pack(side="left", padx=(S.GAP, S.SMALL))
-        ttk.Label(row, text=":").pack(side="left")
-        ttk.Spinbox(row, from_=0, to=59, width=4, increment=5, format="%02.0f",
-                    textvariable=self.weekly_minute).pack(side="left", padx=S.SMALL)
-        row = ttk.Frame(f)
-        row.pack(anchor="w", pady=(S.GAP, 0))
-        self.btn_weekly_install = ttk.Button(row, text="设为每周自动运行",
-                                             command=self.do_weekly_install)
-        self.btn_weekly_install.pack(side="left")
-        self.btn_weekly_delete = ttk.Button(row, text="取消每周自动运行",
-                                            command=self.do_weekly_delete)
-        self.btn_weekly_delete.pack(side="left", padx=(S.GAP, 0))
-        self.weekly_task_buttons = [self.btn_weekly_install, self.btn_weekly_delete]
-        hint(f, "每周到点自己跑「上周 + 本月至今」，范围是上面勾的国家（按整个国家跑，不挑店）。\n"
-                "要等上一周在当地过完：墨西哥的周日在北京时间周一 14:00 结束，所以排在周一晚上"
-                "或周二凌晨。碰上月度那一轮正在跑，它会等那一轮结束再接着跑（最多等 8 小时），不会丢掉这一周。"
-                "别排在每月自动运行开始前的一两个小时里：它没跑完，月度那一轮会被跳过。\n"
-                "月结不自动出：每月月度报表跑完之后，回这里选「整月（月结）」点一次。"
-             ).pack(anchor="w", pady=(S.SMALL, 0))
-        self.weekly_state = None
-        self.weekly_task_known = False
-        if os.name != "nt":
-            for b in self.weekly_task_buttons:
-                b.configure(state="disabled")
         self._weekly_changed()
 
     def _weekly_scope(self):
@@ -1681,12 +1685,12 @@ class App(object):
         if not os.path.exists(WC.RUNNER_CMD):
             messagebox.showerror("程序文件不全", "找不到 run_weekly.cmd：\n%s" % WC.RUNNER_CMD)
             return
-        sel = self.weekly_picker.selection()
-        # 计划任务按整个国家跑：勾了某个国家的任何一家店，就是这个国家的全部店铺。
-        whole = collections.OrderedDict((u, None) for u in SC.normalize(sel, self.weekly_tree))
+        # 范围 = 这一页「自动跑哪些」里勾上的美客多国家（别的平台没有对账报表），按整个国家跑。
+        ticked = SC.normalize(self.sched_picker.selection(), self.tree)
+        whole = collections.OrderedDict((u, None) for u in ticked if SC.find(self.weekly_tree, u))
         region = SC.region_arg(whole, self.weekly_tree)
         if not region:
-            messagebox.showwarning("设为每周自动运行", "「范围」里一个国家都没勾。")
+            messagebox.showwarning("设为每周自动运行", "「自动跑哪些」里一个美客多的国家都没勾。")
             return
         day = WC.weekday_name(self.weekly_day.get())
         h, m = self.weekly_hour.get(), self.weekly_minute.get()
@@ -1698,8 +1702,7 @@ class App(object):
                 "这些店不能有人在用。\n\n继续？"
                 % (WC.weekday_cn(day), h, m, SC.scope_text(whole, self.weekly_tree))):
             return
-        E.update_settings(weekly_day=day, weekly_hour=h, weekly_minute=m, out_dir=self._out_dir(),
-                          weekly_scope=SC.to_settings(sel, self.weekly_tree))
+        E.update_settings(weekly_day=day, weekly_hour=h, weekly_minute=m, out_dir=self._out_dir())
         args = WC.task_args(region)
         self.log_op("")
         self.log_op("正在登记「%s」：每%s %02d:%02d（%s）" % (WC.TASK, WC.weekday_cn(day), h, m, args))
@@ -1730,7 +1733,7 @@ class App(object):
         if rc == 0:
             self.log_op("✓ 「%s」已更新。" % WC.TASK, "good")
         else:
-            self.weekly_task_head.set("✗ 没成功（错误码 %s）。详细原因在「每月自动运行」页的操作记录里。" % rc)
+            self.weekly_task_head.set("✗ 没成功（错误码 %s）。详细原因在下面的操作记录里。" % rc)
             self.weekly_task_lbl.configure(foreground=S.FG["bad"])
             self.log_op("✗ 「%s」没成功（错误码 %s）" % (WC.TASK, rc), "bad")
             self.log_op((out or "").strip() or "(没有更多信息)", "bad")

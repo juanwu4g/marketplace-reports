@@ -42,6 +42,9 @@ def parse_args(argv=None):
     ap.add_argument("--mtd", action="store_true")
     ap.add_argument("--no-week", action="store_true")
     ap.add_argument("--out-dir", default=None, help="write here instead of the configured report folder")
+    ap.add_argument("--reports-root", default=None,
+                    help="the report root to write under (reconciliation/<label>/<market> below it); "
+                         "default: the folder chosen in the window, else the layout's")
     ap.add_argument("--no-combined", action="store_true")
     a = ap.parse_args(argv)
     if not a.stores and not a.region:
@@ -154,7 +157,7 @@ def main(argv=None):
     # the report root is the window's choice (gui_settings.json), else the layout's: the one rule
     # the monthly reports follow (run_monthly.resolve_out_dir)
     from core import run_monthly
-    root, _src = run_monthly.resolve_out_dir(None)
+    root, _src = run_monthly.resolve_out_dir(args.reports_root)
     for site_code, stores in by_site.items():
         today = run_downloads.site_today(site_code)
         market = markets.market_id(markets.DEFAULT_PLATFORM, site_code.upper())
