@@ -40,7 +40,7 @@ POLICY = [
     "Reventa（平台买断转售）的金额是平台支付的净额，没有佣金、运费和代扣税；状态为「Cancelado」的不算销售额。",
     "代扣税（IVA、ISR）是平台替税务机关预扣的税款，不是费用，不计入税前经营利润，在 ② 单独列示。",
     "广告、Full 仓储、Full 揽收、店铺页面这些费用平台没有给到 SKU，② 全额计入，⑤ 各列一行「未分摊」。",
-    "④ 的回款是 Mercado Pago 账户余额的变动，按到账日期记；「本月销售的回款进度」按订单号把本月的销售和回款报表对上。",
+    "④ 的回款是 Mercado Pago 账户余额的变动，按到账日期记；「本期销售的回款进度」按订单号把本期的销售和回款报表对上。",
 ]
 
 
@@ -59,23 +59,28 @@ def _widths(ws, widths):
 
 
 def _sub(M):
-    return "%s；%s（%s 至 %s）" % (M["store"], M["month"], M["d0"], M["d1"])
+    return "%s；%s 至 %s；%s" % (M["store"], M["d0"], M["d1"], "正式" if M["final"] else "暂定")
 
 
 # ------------------------------------------------------------------ ① readme
 
 def _readme(ws, M, sources, built):
-    K.title_rows(ws, "财务报表（对账基准）— %s" % M["store"], _sub(M), "生成时间：%s" % built)
+    K.title_rows(ws, "财务报表（对账基准）— %s　%s 至 %s" % (M["store"], M["d0"], M["d1"]), _sub(M),
+                 "生成时间：%s" % built)
     _widths(ws, (46, 16, 86))
     r = 5
     _band(ws, r, "一、这份报表的结论", 3)
     r += 1
     f = M["figs"]
     bad = [c for c in M["checks"] if not c[1] and c[3] == "error"]
-    warn = [c for c in M["checks"] if not c[1] and c[3] != "error"]
+    warn = [c for c in M["checks"] if not c[1] and c[3] == "warn"]
+    unchecked = [c for c in M["checks"] if not c[1] and c[3] == "info"]
     for label, text in (
+            ("报表期间", "%s 至 %s（%d 天）" % (M["d0"], M["d1"], (M["d1"] - M["d0"]).days + 1)),
+            ("报表状态", ("正式：" if M["final"] else "暂定：") + M["status_reason"]),
             ("内部检查", "全部通过" if not bad else "%d 项未通过，见下表" % len(bad)),
-            ("与月度账单核对", "逐项一致" if not warn else "%d 项有差异，见下表和 ③" % len(warn)),
+            ("与月度账单核对", "尚未核对（账单未覆盖本期）" if unchecked else (
+                "逐项一致" if not warn else "%d 项有差异，见下表和 ③" % len(warn))),
             ("销售净额合计", "%s（直接销售 %s，Reventa %s）" % (_n(f["sales_net"]), _n(f["direct_net"]), _n(f["reventa_sales"]))),
             ("平台费用合计", _n(f["charged"] + f["postpaid"])),
             ("商品成本与利润", "见 ②；单位成本在 ⑤ 黄色列填写" + ("（已从成本表带入 %d 个 SKU）" % len(M["unit_costs"])
@@ -90,8 +95,8 @@ def _readme(ws, M, sources, built):
     r += 1
     for name, ok, detail, sev in M["checks"]:
         _c(ws, r, 1, name, wrap=True)
-        _c(ws, r, 2, "通过" if ok else ("未通过" if sev == "error" else "有差异"),
-           fill=K.C_OK if ok else (K.C_BAD if sev == "error" else K.C_WARN))
+        _c(ws, r, 2, "通过" if ok else {"error": "未通过", "warn": "有差异"}.get(sev, "未核对"),
+           fill=K.C_OK if ok else {"error": K.C_BAD, "warn": K.C_WARN}.get(sev))
         _c(ws, r, 3, detail, wrap=True)
         r += 1
     r += 1
@@ -185,7 +190,7 @@ def _pl(ws, M, money, sku_rows):
     net = f["sales_net"]
     rows = [("section", "一、销售收入"),
             ("line", "直接销售成交额（已扣卖家折扣，含买家付的运费）", f["direct_sales"]),
-            ("line", "取消与退款（发生在本月的）", f["direct_reversals"]),
+            ("line", "取消与退款（发生在本期的）", f["direct_reversals"]),
             ("total", "直接销售净额", f["direct_net"]),
             ("line", "Reventa 销售额（平台买断，支付净额）", f["reventa_sales"]),
             ("grand", "销售净额合计", net),
@@ -259,7 +264,7 @@ def _pl(ws, M, money, sku_rows):
                           ("买家支付的运费（成交订单）", M["buyer_shipping"], money),
                           ("Reventa 笔数", f["n_reventa"], K.INT), ("Reventa 件数", f["reventa_units"], K.INT),
                           ("Reventa 已取消金额（未计入销售额）", f["reventa_cancelled"], money),
-                          ("本月支付平台账单（付款，不是费用）", f["bill_payments"], money)):
+                          ("本期支付平台账单（付款，不是费用）", f["bill_payments"], money)):
         _c(ws, r, 1, "  " + label, color=K.C_GREY)
         _c(ws, r, 2, W._f(v), fmt=fmt, color=K.C_GREY)
         r += 1
@@ -302,7 +307,7 @@ def _fees(ws, M, money):
                                                    "，账单未关账" if b.get("open") else ""), color=K.C_GREY)
         r += 1
     if not has:
-        _c(ws, r, 1, "没有读到本月的账单文件：右边两列为空，费用未经账单核对。", color=K.C_RED)
+        _c(ws, r, 1, "账单还没有覆盖本期（未关账或未下载）：右边两列为空，月结时核对。", color=K.C_GREY)
     ws.freeze_panes = "A5"
 
 
@@ -311,9 +316,9 @@ def _fees(ws, M, money):
 def _cash(ws, M, money):
     K.title_rows(ws, "资金与回款 — %s" % M["store"], _sub(M), "Mercado Pago 账户余额的变动，按到账日期记")
     _widths(ws, (58, 18, 16, 16, 18))
-    K.header_cells(ws, 4, ["一、本月账户余额变动", "金额"])
+    K.header_cells(ws, 4, ["一、本期账户余额变动", "金额"])
     r = 5
-    for kind, label, values, fmt in W.release_rows([("本月", M["base"]["total"])]):
+    for kind, label, values, fmt in W.release_rows([("本期", M["base"]["total"])]):
         if kind == "section":
             _band(ws, r, label, 2)
         else:
@@ -325,11 +330,11 @@ def _cash(ws, M, money):
         r += 1
     r += 1
     c = M["cash"]
-    K.header_cells(ws, r, ["二、本月销售的回款进度（按订单号对照回款报表，回款报表覆盖至 %s）" % c["covered_to"], "金额", "订单数"])
+    K.header_cells(ws, r, ["二、本期销售的回款进度（按订单号对照回款报表，回款报表覆盖至 %s）" % c["covered_to"], "金额", "订单数"])
     ws.row_dimensions[r].height = 30
     r += 1
     for label, amt, n, bold in (
-            ("本月成交订单的销售净入账额（销售报表）", c["expected"], c["n_orders"], False),
+            ("本期成交订单的销售净入账额（销售报表）", c["expected"], c["n_orders"], False),
             ("  其中：回款报表里已有记录的订单", c["expected_paid"], c["n_paid"], False),
             ("        这些订单实际到账净额（含之后的退款扣回）", c["released"], None, False),
             ("  其中：回款报表里还没有记录的订单（待回款）", c["expected_open"], c["n_open"], True)):
@@ -342,7 +347,7 @@ def _cash(ws, M, money):
     K.header_cells(ws, r, ["三、待回款订单明细", "应入账净额", "类型", "销售日", "SKU"])
     r += 1
     if not c["open"]:
-        _c(ws, r, 1, "（没有：本月成交的订单在回款报表里都已有记录）", color=K.C_GREY)
+        _c(ws, r, 1, "（没有：本期成交的订单在回款报表里都已有记录）", color=K.C_GREY)
     for op, tipo, d, sku, net in c["open"]:
         _c(ws, r, 1, op)
         _c(ws, r, 2, W._f(net), fmt=money)
@@ -357,7 +362,7 @@ def _cash(ws, M, money):
 
 def _refunds(ws, M, money):
     K.title_rows(ws, "退货与退款 — %s" % M["store"], _sub(M),
-                 "发生在本月的每一笔取消/退款（销售可能在更早的月份）。%s" % (M["returns_note"] or ""))
+                 "发生在本期的每一笔取消/退款（销售可能在更早的月份）。%s" % (M["returns_note"] or ""))
     heads = ["分类", "笔数", "退款额", "冲回的费用", "冲回的代扣税", "净额影响", "回到库存件数", "成本处理"]
     K.header_cells(ws, 4, heads)
     _widths(ws, (34, 12, 19, 14, 14, 14, 13, 30, 14, 12, 26, 26, 30))
@@ -382,11 +387,11 @@ def _refunds(ws, M, money):
     r += 1
     f = M["figs"]
     fee = sum(a for k, _z, a in f["charged_lines"] if k == "return")
-    _c(ws, r, 1, "本月平台收取的退货费（已计入 ②③）", color=K.C_GREY)
+    _c(ws, r, 1, "本期平台收取的退货费（已计入 ②③）", color=K.C_GREY)
     _c(ws, r, 3, W._f(-fee), fmt=money, color=K.C_GREY)
     r += 1
     earlier = [x for x in M["refunds"] if x["sale_date"] and x["sale_date"] < M["d0"]]
-    _c(ws, r, 1, "其中：销售在以前月份、本月才退的", color=K.C_GREY)
+    _c(ws, r, 1, "其中：销售在本期之前、本期才退的", color=K.C_GREY)
     _c(ws, r, 2, len(earlier), fmt=K.INT, color=K.C_GREY)
     _c(ws, r, 3, W._f(sum(x["gross"] for x in earlier)), fmt=money, color=K.C_GREY)
     r += 2
@@ -409,9 +414,9 @@ def _refunds(ws, M, money):
 
 def _stock(ws, M):
     K.title_rows(ws, "库存 — %s" % M["store"], _sub(M),
-                 "Full 仓库存快照（%s）旁边列出本月件数。快照是下载当时的数量，不是月末余额。" % (M["stock_note"] or "无"))
+                 "Full 仓库存快照（%s）旁边列出本期件数。快照是下载当时的数量，不是月末余额。" % (M["stock_note"] or "无"))
     heads = ["SKU", "商品", "可售", "不可售", "在途", "退货处理中", "老库存", "库存合计", "平台近 30 天销量",
-             "本月售出件数\n（含 Reventa）", "可售天数\n（按本月日均）", "备注"]
+             "本期售出件数\n（含 Reventa）", "可售天数\n（按本期日均）", "备注"]
     K.header_cells(ws, 4, heads)
     ws.row_dimensions[4].height = 34
     _widths(ws, (18, 46, 9, 9, 9, 11, 9, 10, 12, 13, 12, 30))
@@ -441,7 +446,8 @@ def _todo(ws, M, money):
     r = 5
     for name, ok, detail, sev in M["checks"]:
         if not ok:
-            _c(ws, r, 1, "检查未通过" if sev == "error" else "与账单有差异", fill=K.C_BAD if sev == "error" else K.C_WARN)
+            _c(ws, r, 1, {"error": "检查未通过", "warn": "与账单有差异"}.get(sev, "尚未核对"),
+               fill=K.C_BAD if sev == "error" else K.C_WARN)
             _c(ws, r, 2, "%s：%s" % (name, detail), wrap=True)
             r += 1
     for text in M.get("notes") or []:
@@ -487,7 +493,7 @@ def write(path, M, sources, built, decimals=2, recalc=True):
     W._detail_sales(sheets[SHEETS[8]], M["S"], money, M["store"])
     W._detail_releases(sheets[SHEETS[9]], M["R"], money, M["store"])
     bad = any(not ok and sev == "error" for _n2, ok, _d, sev in M["checks"])
-    warn = any(not ok for _n2, ok, _d, _s in M["checks"])
+    warn = any(not ok for _n2, ok, _d, _s in M["checks"]) or not M["final"]
     sheets[SHEETS[0]].sheet_properties.tabColor = K.C_RED if bad else (K.C_AMBER if warn else K.C_GREEN)
     tmp = path + ".part.xlsx"
     wb.save(tmp)

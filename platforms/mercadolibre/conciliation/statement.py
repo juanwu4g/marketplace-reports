@@ -321,10 +321,51 @@ def stock_rows(stock, skus, days):
 
 # ------------------------------------------------------------------ everything
 
-def build(store, month, S_all, R_all, release_covered=None, returns=None, stock=None, stock_note="",
+def whole_month(d0, d1):
+    """'2026-10' when the range is exactly that calendar month, else None."""
+    month = d0.strftime("%Y-%m")
+    return month if (d0, d1) == month_bounds(month) else None
+
+
+def bill_covers(facts, d0, d1):
+    """Whether the bill files read hold every charge of the range: each month
+    the range touches has a closed bill, or an open one whose last charge is
+    AFTER d1. An open bill's last day is only part of a day (EWTTO_SM, bill
+    updated 11 Nov 13:05: ads and storage of the 11th were short by 684.43), so
+    that day does not count as covered."""
+    need = set(a.strftime("%Y-%m") for a, _b in periods.month_slices(d0, d1))
+    for month in need:
+        mine = [f for f in facts if f.get("bill_month") == month and f.get("doc") != "NC"]
+        if not mine:
+            return False
+        if not any((not f.get("open")) or (f.get("last") and f["last"] > d1) for f in mine):
+            return False
+    return True
+
+
+def status(d0, d1, facts, covered):
+    """(final?, Chinese reason). Final = a whole calendar month whose bill is
+    closed and was checked; anything else is provisional."""
+    month = whole_month(d0, d1)
+    if not month:
+        return False, "不是完整的自然月（周报或月初至今）"
+    if not covered:
+        return False, "本月账单还没有下载或没有覆盖到月末，费用未经账单核对"
+    if any(f.get("open") for f in facts if f.get("bill_month") == month):
+        return False, "本月账单尚未关账"
+    return True, "完整自然月，账单已关账并已核对"
+
+
+def build(store, d0, d1, S_all, R_all, release_covered=None, returns=None, stock=None, stock_note="",
           bill=None, bill_facts=None, unit_costs=None, returns_note=""):
-    """Everything the statement shows for one store and one month."""
-    d0, d1 = month_bounds(month)
+    """Everything the statement shows for one store and one date range (a week,
+    a month to date, a whole month)."""
+    d0, d1 = periods.day(d0), periods.day(d1)
+    bill_facts = bill_facts or []
+    covered = bill is not None and len(bill) > 0 and bill_covers(bill_facts, d0, d1)
+    if not covered:
+        bill = None
+    final, why = status(d0, d1, bill_facts, covered)
     base = model.build(S_all, R_all, d0, d1)
     S, R = base["S"], base["R"]
     inspection = inspection_index(returns)
@@ -333,13 +374,14 @@ def build(store, month, S_all, R_all, release_covered=None, returns=None, stock=
     v_sale = S[(S["tipo"] == model.VENTA) & (S["gross"] > 0)]
     covered_to = max(release_covered) if release_covered else (R_all["date"].max() if len(R_all) else None)
     bill_groups = bill_by_group(bill, d0, d1)
-    M = {"store": store, "month": month, "d0": d0, "d1": d1, "base": base, "S": S, "R": R,
+    M = {"store": store, "d0": d0, "d1": d1, "final": final, "status_reason": why,
+         "label": whole_month(d0, d1) or "%s 至 %s" % (d0, d1), "base": base, "S": S, "R": R,
          "figs": base["total"]["sales"], "rel": base["total"]["releases"],
          "list_value": v_sale["valor"].sum(), "seller_discount": v_sale["desc_seller"].sum(),
          "buyer_shipping": v_sale["buyer_ship"].sum(), "units_sold": v_sale["qty"].sum(),
          "refunds": refund_rows, "skus": skus, "loose": loose,
          "cash": cash_progress(S, R_all, covered_to), "fees": fees(S, bill_groups),
-         "bill_facts": bill_facts or [], "has_bill": bool(bill_groups),
+         "bill_facts": bill_facts if covered else [], "has_bill": bool(bill_groups),
          "stock": stock_rows(stock, skus, (d1 - d0).days + 1), "stock_note": stock_note,
          "has_stock": stock is not None and len(stock) > 0,
          "has_returns": bool(inspection), "returns_note": returns_note,
@@ -366,5 +408,5 @@ def checks(M):
             out.append(("月度账单核对：%s" % l["zh"], abs(diff) < TOL,
                         "对账报表 %.2f，账单 %.2f，差 %.2f" % (l["net"], l["bill"] or 0.0, diff), "warn"))
     else:
-        out.append(("月度账单核对", False, "没有读到本月的账单文件，费用未与账单核对", "warn"))
+        out.append(("月度账单核对", False, "账单还没有覆盖本期（未关账或未下载），费用未与账单核对；月结时会核对", "info"))
     return out

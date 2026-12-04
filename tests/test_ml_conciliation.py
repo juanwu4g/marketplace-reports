@@ -380,7 +380,8 @@ def test_the_workbook(week, tmp_path):
 def test_folder_labels_and_file_names():
     assert run_reports.label_of("2026-W48", D(2026, 11, 23), D(2026, 11, 29)) == "2026-W48"
     assert run_reports.label_of("月初至今", D(2026, 12, 1), D(2026, 12, 2)) == "2026-12_月初至今"
-    assert run_reports.label_of("自定义", D(2026, 11, 1), D(2026, 11, 30)) == "2026-11-01_2026-11-30"
+    assert run_reports.label_of("自定义", D(2026, 11, 1), D(2026, 11, 30)) == "2026-11_整月"
+    assert run_reports.label_of("自定义", D(2026, 11, 1), D(2026, 11, 20)) == "2026-11-01_2026-11-20"
     assert run_reports.decimals_of("cl") == 0 and run_reports.decimals_of("mx") == 2
 
 
@@ -397,6 +398,17 @@ def test_weekly_run_downloads_then_builds_for_the_same_stores_and_ranges():
     assert c2[2:] == ["-m", "platforms.mercadolibre.conciliation.run_reports", "--stores", "S1", "S2", "--mtd"]
     a = run_weekly.parse_args(["--region", "MX", "--week", "2026-W48", "--no-mtd", "--reports-only"])
     assert [(w, c[4:]) for w, c in run_weekly.commands(a, ["S1"])] == [("出表", ["--stores", "S1", "--week", "2026-W48"])]
+
+
+def test_month_close_takes_the_whole_month_and_nothing_else():
+    a = run_weekly.parse_args(["--region", "MX", "--month", "last", "--reports-only"])
+    month = run_weekly.close_month(a, D(2026, 12, 4))
+    assert month == (D(2026, 11, 1), D(2026, 11, 30))
+    assert [c[4:] for _w, c in run_weekly.commands(a, ["S1"], month)] == [
+        ["--stores", "S1", "--from", "2026-11-01", "--to", "2026-11-30"]]
+    a = run_weekly.parse_args(["--region", "MX", "--month", "2026-12"])
+    assert run_weekly.close_month(a, D(2027, 1, 3)) == (D(2026, 12, 1), D(2026, 12, 31))
+    assert run_weekly.close_month(run_weekly.parse_args(["--region", "MX"]), D(2026, 12, 4)) is None
 
 
 def test_weekly_cmd_is_ascii_and_at_the_root():

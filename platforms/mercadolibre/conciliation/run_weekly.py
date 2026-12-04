@@ -6,6 +6,7 @@ the workbooks. What the weekly scheduled task calls (through run_weekly.cmd).
     python run_weekly.py --region CL --stores A B    # only these stores
     python run_weekly.py --region MX --week 2026-W48 --no-mtd
     python run_weekly.py --region MX --reports-only  # build again from what is on disk
+    python run_weekly.py --region MX --month last    # month close: the whole previous month, final once the bill is closed
 
 By default: the last closed week (Monday to Sunday) AND the month to date. Run
 it once the week is over in the selling country: Sunday ends in Mexico at 14:00
@@ -39,6 +40,8 @@ def parse_args(argv=None):
     ap.add_argument("--stores", nargs="+", default=None, help="only these stores (default: the country's stores in config.json)")
     ap.add_argument("--week", default=None, help="e.g. 2026-W48 (default: the last closed week)")
     ap.add_argument("--no-mtd", action="store_true", help="the week only, without the month to date")
+    ap.add_argument("--month", default=None,
+                    help="month close: the whole month YYYY-MM, or 'last' for the previous month; no week, no month to date")
     ap.add_argument("--reports-only", action="store_true", help="open no store: build from the files on disk")
     ap.add_argument("--no-restart", action="store_true")
     ap.add_argument("--out-dir", default=None)
@@ -58,9 +61,24 @@ def stores_of(args):
     return [store_config.require_allowed(n) for n in names]
 
 
-def commands(args, names):
+def close_month(args, today):
+    """(d0, d1) of --month, or None. 'last' = the month before the store country's today."""
+    if not args.month:
+        return None
+    month = args.month
+    if month == "last":
+        month = (today.replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m")
+    y, m = int(month[:4]), int(month[5:7])
+    d0 = datetime.date(y, m, 1)
+    return d0, datetime.date(y + (m == 12), m % 12 + 1, 1) - datetime.timedelta(days=1)
+
+
+def commands(args, names, month=None):
     """[(what, argv)] of the child processes."""
-    rng = (["--week", args.week] if args.week else []) + ([] if args.no_mtd else ["--mtd"])
+    if month:
+        rng = ["--from", month[0].isoformat(), "--to", month[1].isoformat()]
+    else:
+        rng = (["--week", args.week] if args.week else []) + ([] if args.no_mtd else ["--mtd"])
     out = []
     if not args.reports_only:
         out.append(("下载", [sys.executable, "-u", "-m", PKG + ".run_downloads", "--stores"] + names + rng
@@ -90,14 +108,20 @@ def main(argv=None):
     args = parse_args(argv)
     names = stores_of(args)
     today = run_downloads.site_today(args.region.lower())
-    d0, d1 = periods.parse_week(args.week) if args.week else periods.last_closed_week(today)
+    month = close_month(args, today)
+    d0, d1 = month or (periods.parse_week(args.week) if args.week else periods.last_closed_week(today))
     periods.check(d0, d1, today)
-    head = ("对账周报：%s，%d 家店。%s 当地今天是 %s，取 %s（%s）%s"
-            % (args.region.upper(), len(names), meli_site.get(args.region.lower())["name"], today,
-               periods.week_label(d0), periods.describe(d0, d1), "" if args.no_mtd else "，外加月初至今"))
+    if month:
+        head = ("对账月结：%s，%d 家店。%s 当地今天是 %s，取整月 %s"
+                % (args.region.upper(), len(names), meli_site.get(args.region.lower())["name"], today,
+                   periods.describe(d0, d1)))
+    else:
+        head = ("对账周报：%s，%d 家店。%s 当地今天是 %s，取 %s（%s）%s"
+                % (args.region.upper(), len(names), meli_site.get(args.region.lower())["name"], today,
+                   periods.week_label(d0), periods.describe(d0, d1), "" if args.no_mtd else "，外加月初至今"))
     if args.dry_run:
         print(head)
-        for what, cmd in commands(args, names):
+        for what, cmd in commands(args, names, month):
             print("[%s] %s" % (what, " ".join(cmd[1:])))
         return 0
     os.makedirs(layout.logs_dir(), exist_ok=True)
@@ -106,7 +130,7 @@ def main(argv=None):
     worst = 0
     with io.open(path, "w", encoding="utf-8") as log:
         say(head, log)
-        for what, cmd in commands(args, names):
+        for what, cmd in commands(args, names, month):
             say("\n" + "=" * 20 + " %s " % what + "=" * 20, log)
             rc = run_logged(cmd, log)
             say("[%s] 退出码 %d" % (what, rc), log)

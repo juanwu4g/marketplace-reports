@@ -110,14 +110,18 @@ untouched and stay the official month close.
 | `run_downloads.py` | per store and range: reuse the listed report or generate it; `meta.json` |
 | `readers.py` | both files into tables; parses the charge, tax and CFDI text blocks |
 | `model.py` | the figures and the policy (docstring = the rules on the workbook's first sheet) |
-| `workbook.py` | the seven sheets |
-| `run_reports.py` | one workbook per store and one combined per market; opens nothing |
-| `run_weekly.py` | downloads then reports; what `run_weekly.cmd` at the root calls |
+| `statement.py` | the statement of one store and range: refunds classified, SKU table, cash progress, the bill as a check, provisional / final |
+| `statement_book.py` | the statement's ten sheets (formulas only where the typed unit cost flows) |
+| `run_statement.py` | `build_for()` and a CLI over explicit files |
+| `workbook.py` | the country summary's seven sheets (stores side by side) |
+| `run_reports.py` | per store the statement, per market the summary; opens nothing |
+| `run_weekly.py` | downloads then reports; what `run_weekly.cmd` at the root calls; `--month` = month close |
 
 ```
 run_weekly.cmd --region MX                      # last closed week + month to date, all MX stores
 run_weekly.cmd --region MX --stores A B --week 2026-W48
 run_weekly.cmd --region MX --reports-only       # rebuild workbooks, open nothing
+run_weekly.cmd --region MX --month last         # the whole previous month; final once its bill is closed
 ```
 
 Raw files: `layout.conciliation_dir(store, "p<from>-<to>")`. Workbooks:
@@ -129,6 +133,12 @@ Raw files: `layout.conciliation_dir(store, "p<from>-<to>")`. Workbooks:
   three weeks later; the release report restates claims on a few rows.
 - Cancelled Reventa rows stay positive in the report: `model.py` leaves them out.
 - Each generation e-mails the store's account.
+- The statement reads three things the reports lack (cost table, returns
+  inspection, stock snapshot: the newest readable file among the store's monthly
+  run folders) and the bill only as a check. An open bill's last day is partial
+  and is never used to check a range that ends on it.
+- "Final" = a whole calendar month whose closed bill was read; everything else
+  says provisional and why.
 
 ## Forms not downloaded on purpose
 
