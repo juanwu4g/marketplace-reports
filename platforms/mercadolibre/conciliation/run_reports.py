@@ -151,13 +151,17 @@ def main(argv=None):
     for n in names:
         by_site.setdefault(meli_site.of_store(n), []).append(n)
     problems, written = [], []
+    # the report root is the window's choice (gui_settings.json), else the layout's: the one rule
+    # the monthly reports follow (run_monthly.resolve_out_dir)
+    from core import run_monthly
+    root, _src = run_monthly.resolve_out_dir(None)
     for site_code, stores in by_site.items():
         today = run_downloads.site_today(site_code)
         market = markets.market_id(markets.DEFAULT_PLATFORM, site_code.upper())
         for label, d0, d1 in run_downloads.ranges_for(args, today):
             if label == "自定义" and statement_month(d0, d1):
                 label = "%s 整月" % statement_month(d0, d1)
-            out_dir = args.out_dir or layout.reconciliation_dir(label_of(label, d0, d1), market)
+            out_dir = args.out_dir or layout.reconciliation_dir(label_of(label, d0, d1), market, override=root)
             os.makedirs(out_dir, exist_ok=True)
             print("\n%s %s（%s）→ %s" % (site_code.upper(), label, periods.describe(d0, d1), out_dir))
             done = []
@@ -166,11 +170,11 @@ def main(argv=None):
                     b = build_store(n, site_code, d0, d1, out_dir, built)
                 except LookupError as e:
                     problems.append("%s %s：%s" % (n, label, e))
-                    print("  [缺文件] %s：%s" % (n, e))
+                    print("  [警告][缺文件] %s：%s" % (n, e))
                     continue
                 except PermissionError as e:
                     problems.append("%s %s：写不进去，文件多半正被 Excel 打开（%s）" % (n, label, e))
-                    print("  [未能写入] %s：关闭 Excel 里的这个文件后再生成一次" % n)
+                    print("  [警告][未能写入] %s：关闭 Excel 里的这个文件后再生成一次" % n)
                     continue
                 except Exception as e:                  # noqa: BLE001 — one store failing leaves the others to build
                     problems.append("%s %s：%s: %s" % (n, label, e.__class__.__name__, e))
@@ -181,8 +185,8 @@ def main(argv=None):
                 bad = [name for sev, name, _d in found if sev == "error"]
                 diff = [name for sev, name, _d in found if sev == "warn"]
                 print("  %s  %s（%s）%s%s" % (n, os.path.basename(b["path"]), "正式" if b["statement"]["final"] else "暂定",
-                                         "" if not bad else "  ← 检查未通过：" + "；".join(bad),
-                                         "" if not diff else "  ← 与账单有差异：" + "；".join(diff)))
+                                         "" if not bad else "  ← [失败] 检查未通过：" + "；".join(bad),
+                                         "" if not diff else "  ← [警告] 与账单有差异：" + "；".join(diff)))
                 if bad:
                     problems.append("%s %s：检查未通过（%s）" % (n, label, "；".join(bad)))
                 if diff:
@@ -196,7 +200,7 @@ def main(argv=None):
                     print("  汇总  %s" % os.path.basename(p))
                 except PermissionError:
                     problems.append("%s %s 汇总：写不进去，文件多半正被 Excel 打开" % (site_code.upper(), label))
-                    print("  [未能写入] 汇总：关闭 Excel 里的这个文件后再生成一次")
+                    print("  [警告][未能写入] 汇总：关闭 Excel 里的这个文件后再生成一次")
     print("\n写出 %d 个文件%s" % (len(written), "" if not problems else "；有 %d 处需要看：" % len(problems)))
     for p in problems:
         print("  - %s" % p)

@@ -181,8 +181,8 @@ def last_results(log_dir=None, limit=60):
         return out
     for run in runs:
         doc = runlog.read_json(runlog.run_paths(run["run_id"], log_dir)["json"])
-        if not isinstance(doc, dict):
-            continue
+        if not isinstance(doc, dict) or doc.get("kind"):
+            continue                 # 对账周报（kind=weekly）不是这个区域月度报表的"上次运行"
         day = run["when"].strftime("%m-%d") if hasattr(run["when"], "strftime") else ""
         if runlog.is_multi(doc.get("region")):
             recs = [(r.get("region"), r.get("exit"), r.get("status"),

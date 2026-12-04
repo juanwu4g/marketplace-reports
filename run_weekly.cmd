@@ -6,9 +6,11 @@ REM  It downloads the MercadoLibre Conciliacion reports of the last closed week
 REM  and of the month to date, then builds the reconciliation workbooks.
 REM  Arguments are passed through (see run_weekly.py).
 REM
-REM  Log: weekly_REGION_date_time.log in the logs folder (printed at the end).
+REM  The window's tab (the 5th one) starts the same run and can register the task.
+REM
+REM  Log: logs\runs\DATE_TIME_ENTRANCE.log, shown live in the window.
 REM  Exit codes: 0 ok / 1 needs attention / 2 Ziniao client / 3 allowlist /
-REM              4 config or dates
+REM              4 config or dates / 5 another run holds the lock / 6 stopped
 REM  ASCII on purpose (see launcher\README.txt).
 REM ---------------------------------------------------------------------------
 chcp 65001 >nul 2>&1

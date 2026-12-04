@@ -956,6 +956,8 @@ def run_state(run_id, log_dir=None):
     text, kind = exit_meaning(summary.get("exit"))
     if summary.get("exit") == 2:
         text = exit2_text(summary) or text
+    # 月度以外的运行（对账周报，kind=weekly）自己把结束语写进摘要：这里的说法讲的是月度报表。
+    text = summary.get("exit_text") or text
     state = {"aborted": "aborted", "skipped": "skipped"}.get(status, "finished")
     out.update(state=state, text=text, kind=kind)
     return out
