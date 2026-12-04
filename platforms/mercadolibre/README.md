@@ -115,13 +115,15 @@ untouched and stay the official month close.
 | `run_statement.py` | `build_for()` and a CLI over explicit files |
 | `workbook.py` | the country summary's seven sheets (stores side by side) |
 | `run_reports.py` | per store the statement, per market the summary; opens nothing |
-| `run_weekly.py` | downloads then reports; what `run_weekly.cmd` at the root calls; `--month` = month close |
+| `run_weekly.py` | downloads then reports; what `run_weekly.cmd` at the root calls; `--month` = month close. A run of `core/runlog.py`: log and summary (`kind: weekly`) under `logs/runs/`, the monthly lock, stop requests |
+| `choice.py` | the rules of the window's 对账报表 tab (weeks offered, command lines, the weekly task `对账周报`), no tkinter |
 
 ```
 run_weekly.cmd --region MX                      # last closed week + month to date, all MX stores
 run_weekly.cmd --region MX --stores A B --week 2026-W48
 run_weekly.cmd --region MX --reports-only       # rebuild workbooks, open nothing
 run_weekly.cmd --region MX --month last         # the whole previous month; final once its bill is closed
+run_weekly.cmd --region MX,CL                   # several countries in one run; ALL = every country with stores
 ```
 
 Raw files: `layout.conciliation_dir(store, "p<from>-<to>")`. Workbooks:

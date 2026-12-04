@@ -132,6 +132,9 @@ def parse_state(d):
     d["DAYS"] = sorted(set(days))
     d["DAY"] = ",".join(str(x) for x in d["DAYS"]) if days else "?"
     d["TIME"] = at.group(1) if at else "?"
+    # a weekly trigger (对账周报): its weekdays, as the XML names them ("Tuesday")
+    week = re.search(r"<DaysOfWeek>(.*?)</DaysOfWeek>", xml)
+    d["WEEKDAYS"] = re.findall(r"<(\w+)\s*/>", week.group(1)) if week else []
     return d
 
 
@@ -176,8 +179,12 @@ def run_days(day):
     return days
 
 
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+DESCRIPTION = "每月自动下载上个月的数据并生成财务报表。由 月度报表.cmd（app.py）创建。"
+
+
 def task_xml(args=TASK_ARGS, day=None, hour=0, minute=0, time_limit=TIME_LIMIT,
-             who=None):
+             who=None, weekday=None, runner=None, description=None):
     """生成任务 XML。
 
     day 为 None 时不带触发器 —— 试跑任务只靠手工触发，不该自己跑起来。
@@ -185,10 +192,27 @@ def task_xml(args=TASK_ARGS, day=None, hour=0, minute=0, time_limit=TIME_LIMIT,
     <Day>，每个都在同一个钟点跑（docs/RESULTS_AND_PERIODS.md §6）。
     args 是传给 run_monthly.cmd 的参数，至少要有 --entrance scheduled：
     日志靠它标出"这一轮是定时任务起的"。
+    weekday（"Tuesday"，或几个）：改成每周的触发器，给每周的对账周报用；这时不看 day。
+    runner：要跑的 .cmd（默认 run_monthly.cmd）；description：任务说明。
     """
     who = who or current_user()
     trigger = ""
     days = run_days(day)
+    if weekday:
+        names = [weekday] if isinstance(weekday, str) else list(weekday)
+        if any(n not in WEEKDAYS for n in names):
+            raise ValueError("星期几要用 %s 里的名字：%r" % ("/".join(WEEKDAYS), weekday))
+        today = datetime.date.today()
+        days = None
+        trigger = (
+            "<CalendarTrigger>"
+            "<StartBoundary>%04d-%02d-%02dT%02d:%02d:00</StartBoundary>"
+            "<Enabled>true</Enabled>"
+            "<ScheduleByWeek><DaysOfWeek>%s</DaysOfWeek>"
+            "<WeeksInterval>1</WeeksInterval></ScheduleByWeek>"
+            "</CalendarTrigger>"
+            % (today.year, today.month, today.day, hour, minute,
+               "".join("<%s/>" % n for n in WEEKDAYS if n in names)))
     if days:
         # StartBoundary 的日期部分只决定"从哪天起生效"，具体哪天跑由
         # DaysOfMonth 决定。取今天，避免写一个已经过去很久的日期。
@@ -206,7 +230,7 @@ def task_xml(args=TASK_ARGS, day=None, hour=0, minute=0, time_limit=TIME_LIMIT,
         '<?xml version="1.0" encoding="UTF-16"?>'
         '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">'
         "<RegistrationInfo><Description>"
-        "每月自动下载上个月的数据并生成财务报表。由 月度报表.cmd（app.py）创建。"
+        "%s"
         "</Description></RegistrationInfo>"
         "<Triggers>%s</Triggers>"
         "<Principals><Principal id=\"Author\">"
@@ -238,7 +262,7 @@ def task_xml(args=TASK_ARGS, day=None, hour=0, minute=0, time_limit=TIME_LIMIT,
         "<Command>%s</Command>%s"
         "<WorkingDirectory>%s</WorkingDirectory>"
         "</Exec></Actions></Task>"
-        % (trigger, who, time_limit, RUNNER,
+        % (description or DESCRIPTION, trigger, who, time_limit, runner or RUNNER,
            ("<Arguments>%s</Arguments>" % args) if args else "", ROOT))
 
 

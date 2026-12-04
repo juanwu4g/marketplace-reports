@@ -197,7 +197,7 @@ def main(argv=None):
     client.start(restart=not args.no_restart)
     rows, began = [], time.time()
     for i, n in enumerate(names, 1):
-        print("\n[%d/%d] %s" % (i, len(names), n))
+        print("\n# [%d/%d] %s" % (i, len(names), n))
         try:
             rows.append(run_store(client, n, args))
         except StoreNotAllowed as e:

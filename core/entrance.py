@@ -29,7 +29,8 @@ TABS = ("run", "human", "schedule", "period")
 TAB_ALIASES = {"run": "run", "launch": "run", "启动": "run",
                "human": "human", "人工": "human",
                "schedule": "schedule", "sched": "schedule", "定时": "schedule",
-               "period": "period", "期间": "period", "期间报表": "period"}
+               "period": "period", "期间": "period", "期间报表": "period",
+               "weekly": "weekly", "对账": "weekly", "对账报表": "weekly"}
 
 # 每家店下载大约要多久（分钟），给确认框估时用。实测 8–15 分钟，取偏长的。
 MIN_PER_STORE = 15

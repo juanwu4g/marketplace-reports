@@ -64,6 +64,8 @@ cd pipelines && ../.venv/bin/python -m pytest tests -q   # the Mexican cleaning 
 .venv\Scripts\python run_monthly.py --region FA-CL --stores "<store>" --month 2026-09   # Falabella Chile
 .venv\Scripts\python run_monthly.py --region AZ-MX --stores SM-Amazon --month 2026-09     # Amazon Mexico
 .venv\Scripts\python run_monthly.py --region LV-MX --stores "Liverpool Order 子账号(Nikki)" --month 2026-09   # Liverpool Mexico
+run_weekly.cmd --region MX --stores "<store>"              # MercadoLibre Conciliación statement: last week + month to date
+run_weekly.cmd --region MX --stores "<store>" --month last --reports-only   # month close from files on disk (opens nothing)
 .venv\Scripts\python list_stores.py --mx|--cl|--pe       # lists, opens nothing
 .venv\Scripts\python -m tools.probe_pages --store <name> --out <dir> <url> …
 .venv\Scripts\python -m tools.probe_session --store <name> --cmd-dir <dir> --out <dir>
