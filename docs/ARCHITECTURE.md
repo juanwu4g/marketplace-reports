@@ -17,6 +17,7 @@ plug in next to it instead of becoming separate projects.
 ```
 月度报表.cmd             double-click: the one window (core/app.py)
 run_monthly.cmd        the runner; Windows scheduled tasks call this file
+run_weekly.cmd         weekly MercadoLibre reconciliation (platforms/mercadolibre/conciliation)
 run_monthly.py         thin wrapper -> core/run_monthly.py   (kept for old commands)
 list_stores.py         thin wrapper -> platforms/mercadolibre/list_stores.py
 open_store.py          thin wrapper -> platforms/mercadolibre/open_store.py
