@@ -52,7 +52,7 @@ ENTRANCES = ("manual", "scheduled", "cli")
 ENTRANCE_ZH = {"manual": "手动", "scheduled": "定时", "cli": "命令行"}
 ENTRANCE_WHAT = {
     "manual": "有人在「月度报表」窗口（月度报表.cmd）里点按钮跑的",
-    "scheduled": "Windows 计划任务拉起的（到点自动跑，或在窗口的「每月自动运行」"
+    "scheduled": "Windows 计划任务拉起的（到点自动跑，或在窗口的「自动运行」"
                  "里点了「现在就跑一次」/「试跑一次」）",
     "cli": "有人直接敲命令（或双击 run_monthly.cmd）跑的",
 }

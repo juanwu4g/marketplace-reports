@@ -116,6 +116,7 @@ untouched and stay the official month close.
 | `workbook.py` | the country summary's seven sheets (stores side by side) |
 | `run_reports.py` | per store the statement, per market the summary; opens nothing |
 | `run_weekly.py` | downloads then reports; what `run_weekly.cmd` at the root calls; `--month` = month close. A run of `core/runlog.py`: log and summary (`kind: weekly`) under `logs/runs/`, the monthly lock, stop requests |
+| `month_close.py` | the month close as a part of the monthly run: what `core/run_monthly.conciliation_hook` runs after a MercadoLibre country's reports (`--no-conciliation` switches it off) |
 | `choice.py` | the rules of the window's 对账报表 tab (weeks offered, command lines, the weekly task `对账周报`), no tkinter |
 
 ```

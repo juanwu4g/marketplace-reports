@@ -13,6 +13,7 @@ import pytest
 
 import fake_tk
 from core import run_monthly as RM
+from core import region_choice as RC
 from core import runlog, scope, store_config
 from core import win_tasks as W
 from platforms.mercadolibre.conciliation import choice as WC
@@ -298,7 +299,7 @@ def test_a_monthly_run_in_progress_locks_the_tab(app):
     assert app.btn_weekly.cget("state") == "normal"
 
 
-def test_the_weekly_task_is_registered_for_whole_countries(app, monkeypatch):
+def test_the_weekly_task_takes_the_mercadolibre_countries_ticked_for_automation(app, monkeypatch):
     got = {}
     monkeypatch.setattr(W, "install", lambda name, xml: got.update(name=name, xml=xml) or (0, ""))
     monkeypatch.setattr(W, "current_user", lambda: "PC\\meli")
@@ -307,15 +308,28 @@ def test_the_weekly_task_is_registered_for_whole_countries(app, monkeypatch):
     monkeypatch.setattr(app, "_work", lambda fn, done, label="", lock=True: ran.append((fn(), done)))
     for btn in app.weekly_task_buttons:                              # off on this box: tasks are a Windows thing
         btn.configure(state="normal")
-    app.weekly_picker.set_all(False)
-    app.weekly_picker.toggle("s:CL:Andes_CL")                        # one store ticked: the task takes the country
+    # the automation page's own scope: Falabella is ticked too, but has no such report
+    assert app.sched_picker.tv.get_children("") == ("p:ML", "p:FA")
     app.weekly_day.set("周二")
     app.weekly_hour.set(3)
     fake_tk.ANSWERS[:] = [True]
     app.btn_weekly_install.invoke()
-    assert "以后每周二 03:00" in fake_tk.SHOWN[-1][2] and "智利 2 家" in fake_tk.SHOWN[-1][2]
+    assert "以后每周二 03:00" in fake_tk.SHOWN[-1][2] and "墨西哥 2 家、智利 2 家" in fake_tk.SHOWN[-1][2]
+    assert "Falabella" not in fake_tk.SHOWN[-1][2]
     assert got["name"] == "对账周报" and "<Tuesday/>" in got["xml"] and "T03:00:00" in got["xml"]
+    assert "<Arguments>--region ALL --entrance scheduled</Arguments>" in got["xml"]
+    # only Chile ticked for automation: the weekly task takes Chile
+    app.sched_picker.set_all(False)
+    app.sched_picker.toggle("u:CL")
+    fake_tk.ANSWERS[:] = [True]
+    app.btn_weekly_install.invoke()
     assert "<Arguments>--region CL --entrance scheduled</Arguments>" in got["xml"]
+    # no MercadoLibre country ticked: nothing to register
+    app.sched_picker.set_all(False)
+    app.sched_picker.toggle("u:FA-CL")
+    n = len(ran)
+    app.btn_weekly_install.invoke()
+    assert len(ran) == n and fake_tk.SHOWN[-1][0] == "showwarning"
     # the state read back from Windows is shown
     app._show_weekly_task({WC.TASK: W.parse_state({"EXISTS": "1", "XML": got["xml"], "NEXT": "2026-12-08 03:00",
                                                    "LAST": "", "RESULT": "0"})})
@@ -323,3 +337,133 @@ def test_the_weekly_task_is_registered_for_whole_countries(app, monkeypatch):
     assert "会跑：美客多：智利 2 家" in app.weekly_task_detail.get()
     app._show_weekly_task({WC.TASK: None})
     assert app.weekly_task_head.get() == "还没有设置每周自动运行。"
+
+
+def test_the_monthly_task_of_the_same_reports_takes_the_whole_previous_month(app, monkeypatch):
+    got = {}
+    monkeypatch.setattr(W, "install", lambda name, xml: got.update(name=name, xml=xml) or (0, ""))
+    monkeypatch.setattr(W, "current_user", lambda: "PC\\meli")
+    monkeypatch.setattr(os.path, "exists", lambda p, real=os.path.exists: True if p == WC.RUNNER_CMD else real(p))
+    ran = []
+    monkeypatch.setattr(app, "_work", lambda fn, done, label="", lock=True: ran.append((fn(), done)))
+    for btn in app.weekly_task_buttons:
+        btn.configure(state="normal")
+    assert app.concil_days.get() == "2" and app.concil_hour.get() == 20
+    app.concil_days.set("0")                                         # not a day of the month
+    app.btn_concil_month_install.invoke()
+    assert fake_tk.SHOWN[-1][0] == "showwarning" and ran == []
+    app.concil_days.set("2, 12")
+    fake_tk.ANSWERS[:] = [True]
+    app.btn_concil_month_install.invoke()
+    assert "以后每月 2、12 号 20:00" in fake_tk.SHOWN[-1][2] and "上个月整月" in fake_tk.SHOWN[-1][2]
+    assert got["name"] == "对账月结" and "<Day>2</Day><Day>12</Day>" in got["xml"]
+    assert "run_weekly.cmd</Command>" in got["xml"]
+    assert "<Arguments>--region ALL --entrance scheduled --month last</Arguments>" in got["xml"]
+    # what the task passes is a month close of the previous month for run_weekly
+    a = run_weekly.parse_args(WC.month_task_args("MX,CL").split())
+    assert (a.region, a.month, a.entrance) == ("MX,CL", "last", "scheduled") and run_weekly.wait_hours(a) == 8
+    st = W.parse_state({"EXISTS": "1", "XML": got["xml"], "NEXT": "2027-01-02 20:00", "LAST": "", "RESULT": "0"})
+    app._show_weekly_task({WC.TASK: None, WC.MONTH_TASK: st})
+    assert app.concil_month_head.get() == "✓ 已设置：每月 2、12 号 20:00 自动出上个月整月的。"
+    assert app.weekly_task_head.get() == "还没有设置每周自动运行。"
+    app._show_weekly_task({WC.TASK: None, WC.MONTH_TASK: None})
+    assert app.concil_month_head.get() == "还没有设置每月自动出月结。"
+    fake_tk.ANSWERS[:] = [True]
+    app.btn_concil_month_delete.invoke()
+    assert fake_tk.SHOWN[-1][0] == "showinfo"                        # nothing registered: nothing to remove
+
+
+def test_the_legacy_section_shows_only_when_this_pc_has_a_legacy_task(app):
+    assert not app.legacy_section.winfo_ismapped()
+    mx = {"EXISTS": "1", "STATE": "Ready", "ARGS": "--entrance scheduled", "DAY": "15", "DAYS": [15],
+          "TIME": "02:00", "RESULT": "0"}
+    states = dict((name, None) for _r, name in RC.legacy_tasks())
+    states[RC.ALL_TASK] = None
+    states[RC.task_name("MX")] = mx
+    app._show_schedule(states)
+    assert app.legacy_section.winfo_ismapped()
+    states[RC.task_name("MX")] = None
+    app._show_schedule(states)
+    assert not app.legacy_section.winfo_ismapped()
+
+
+# ------------------------------------------------------------------ the month close inside the monthly run
+
+from platforms.mercadolibre.conciliation import month_close                         # noqa: E402
+
+
+def test_month_close_plan_for_a_mercadolibre_country(cfg, monkeypatch):
+    assert month_close.plan("FA-CL", "2026-11", ["AIS_CL-Fala"], "both")["skip"]
+    assert month_close.plan("MX", "2026-11", ["S1"], "download")["skip"]
+    # the month is not over there yet
+    assert "还没过完" in month_close.plan("MX", "2026-11", ["S1"], "both", today=D(2026, 11, 30))["skip"]
+    p = month_close.plan("MX", "2026-11", ["BOCINA_SM", "EWTTO_SM"], "both", out_dir="/out", today=D(2026, 12, 3))
+    assert [(k, c[3].rsplit(".", 1)[-1]) for k, _l, c in p["commands"]] == [
+        ("conciliation_download", "run_downloads"), ("conciliation_report", "run_reports")]
+    dl, rp = p["commands"][0][2], p["commands"][1][2]
+    assert dl[4:] == ["--stores", "BOCINA_SM", "EWTTO_SM", "--from", "2026-11-01", "--to", "2026-11-30"]
+    assert rp[-2:] == ["--reports-root", "/out"] and p["minutes"] == 60
+    # reports only: no store is opened, and only stores whose files are on disk are built
+    monkeypatch.setattr(month_close, "stores_with_files", lambda stores, d0, d1: ["EWTTO_SM"])
+    p = month_close.plan("MX", "2026-11", ["BOCINA_SM", "EWTTO_SM"], "report", today=D(2026, 12, 3))
+    assert [k for k, _l, _c in p["commands"]] == ["conciliation_report"] and p["stores"] == ["EWTTO_SM"]
+    monkeypatch.setattr(month_close, "stores_with_files", lambda stores, d0, d1: [])
+    assert "还没有" in month_close.plan("MX", "2026-11", ["BOCINA_SM"], "report", today=D(2026, 12, 3))["skip"]
+
+
+class _Log(object):
+    def __init__(self):
+        self.lines = []
+        self.path = None
+
+    def write(self, step, level, text, store=None):
+        self.lines.append((step, level, text))
+
+    def info(self, step, text, store=None):
+        self.write(step, runlog.INFO, text)
+
+    def warn(self, step, text, store=None):
+        self.write(step, runlog.WARN, text)
+
+
+def _hook(monkeypatch, logs, commands, step="both", **kw):
+    monkeypatch.setattr(RM, "CONCILIATION_WITH_FAKE_PLANS", True)
+    monkeypatch.setattr(RM, "LOG_DIR", logs)
+    monkeypatch.setattr(RM, "conciliation_plan",
+                        lambda unit, month, stores, st, out: {"stores": stores, "minutes": 60, "commands": commands})
+    args = RM.parse_args(["--region", "MX", "--step", step] + list(kw.get("argv", [])))
+    log, rec = _Log(), {"steps": []}
+    aborted = RM.conciliation_hook(log, args, "2026-11", "/out", "MX", ["S1"], "x_cli", rec, injected=True)
+    return aborted, log, rec
+
+
+def test_the_monthly_run_builds_the_month_close_after_its_reports(logs, monkeypatch):
+    aborted, log, rec = _hook(monkeypatch, logs, [
+        ("conciliation_download", "下载", py("print('# [1/1] S1')")),
+        ("conciliation_report", "出表", py("print('  S1 x.xlsx（正式）')"))])
+    assert not aborted and [(s["step"], s["code"]) for s in rec["steps"]] == [
+        ("conciliation_download", 0), ("conciliation_report", 0)]
+    assert "period_notes" not in rec
+    # its steps do not pass for the monthly ones (exit texts, "did the report step run")
+    assert not RM.report_ran(rec["steps"])
+
+
+def test_a_month_close_that_fails_is_a_note_and_never_the_run_s_exit_code(logs, monkeypatch):
+    aborted, log, rec = _hook(monkeypatch, logs, [
+        ("conciliation_download", "下载", py("import sys; sys.exit(2)")),
+        ("conciliation_report", "出表", py("print('must not run')"))])
+    assert not aborted and [s["step"] for s in rec["steps"]] == ["conciliation_download"]
+    assert "没有出表" in rec["period_notes"][0] and "对账报表" in rec["period_notes"][0]
+    # a difference against the bill (exit 1 of the report step) is in the log, not on the to-do list
+    aborted, log, rec = _hook(monkeypatch, logs, [("conciliation_report", "出表", py("import sys; sys.exit(1)"))])
+    assert "period_notes" not in rec and any(level == runlog.WARN for _s, level, _t in log.lines)
+
+
+def test_month_close_can_be_switched_off_and_is_skipped_with_fake_plans(logs, monkeypatch):
+    aborted, log, rec = _hook(monkeypatch, logs, [("conciliation_report", "出表", py("print(1)"))],
+                              argv=["--no-conciliation"])
+    assert rec["steps"] == []
+    monkeypatch.setattr(RM, "CONCILIATION_WITH_FAKE_PLANS", False)
+    args = RM.parse_args(["--region", "MX"])
+    assert RM.conciliation_hook(_Log(), args, "2026-11", "/out", "MX", ["S1"], "x_cli", rec, injected=True) is False
+    assert rec["steps"] == []
