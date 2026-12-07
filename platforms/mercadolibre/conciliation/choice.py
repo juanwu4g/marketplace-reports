@@ -20,6 +20,11 @@ TASK = "对账周报"                 # the weekly scheduled task's name
 TASK_DESCRIPTION = "每周自动下载美客多的对账报表并生成对账基准财务报表（上周 + 本月至今）。由 月度报表.cmd（app.py）创建。"
 TIME_LIMIT = "PT12H"             # the run may wait hours for a monthly run to end (run_weekly.WAIT_SCHEDULED)
 
+# the monthly task of the same reports: the whole previous month (month close)
+MONTH_TASK = "对账月结"
+MONTH_TASK_DESCRIPTION = "每月自动下载美客多上个月整月的对账报表并生成对账基准财务报表（月结）。由 月度报表.cmd（app.py）创建。"
+DEFAULT_MONTH_DAYS, DEFAULT_MONTH_HOUR, DEFAULT_MONTH_MINUTE = (2,), 20, 0
+
 AUTO, WEEK, MONTH = "auto", "week", "month"
 MODES = ((AUTO, "上周 + 本月至今（每周用这个）"), (WEEK, "指定某一周"), (MONTH, "整月（月结）"))
 
@@ -84,6 +89,19 @@ def task_args(region):
     """What the weekly task passes to run_weekly.cmd: the countries, nothing else
     (the week and the month to date are worked out when it runs)."""
     return " ".join(run_args("scheduled", AUTO, region))
+
+
+def month_task_args(region):
+    """What the monthly task passes to run_weekly.cmd: the countries and
+    `--month last` (the month before the run's day, in each country's date)."""
+    return " ".join(run_args("scheduled", MONTH, region, month="last"))
+
+
+def month_task_when(st):
+    """'每月 2 号 20:00' of the registered monthly task; '未登记' for None."""
+    if not st:
+        return "未登记"
+    return "每月 %s 号 %s" % ("、".join(str(d) for d in st.get("DAYS") or []) or "?", st.get("TIME", "?"))
 
 
 def args_region(args):

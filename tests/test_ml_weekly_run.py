@@ -339,6 +339,40 @@ def test_the_weekly_task_takes_the_mercadolibre_countries_ticked_for_automation(
     assert app.weekly_task_head.get() == "还没有设置每周自动运行。"
 
 
+def test_the_monthly_task_of_the_same_reports_takes_the_whole_previous_month(app, monkeypatch):
+    got = {}
+    monkeypatch.setattr(W, "install", lambda name, xml: got.update(name=name, xml=xml) or (0, ""))
+    monkeypatch.setattr(W, "current_user", lambda: "PC\\meli")
+    monkeypatch.setattr(os.path, "exists", lambda p, real=os.path.exists: True if p == WC.RUNNER_CMD else real(p))
+    ran = []
+    monkeypatch.setattr(app, "_work", lambda fn, done, label="", lock=True: ran.append((fn(), done)))
+    for btn in app.weekly_task_buttons:
+        btn.configure(state="normal")
+    assert app.concil_days.get() == "2" and app.concil_hour.get() == 20
+    app.concil_days.set("0")                                         # not a day of the month
+    app.btn_concil_month_install.invoke()
+    assert fake_tk.SHOWN[-1][0] == "showwarning" and ran == []
+    app.concil_days.set("2, 12")
+    fake_tk.ANSWERS[:] = [True]
+    app.btn_concil_month_install.invoke()
+    assert "以后每月 2、12 号 20:00" in fake_tk.SHOWN[-1][2] and "上个月整月" in fake_tk.SHOWN[-1][2]
+    assert got["name"] == "对账月结" and "<Day>2</Day><Day>12</Day>" in got["xml"]
+    assert "run_weekly.cmd</Command>" in got["xml"]
+    assert "<Arguments>--region ALL --entrance scheduled --month last</Arguments>" in got["xml"]
+    # what the task passes is a month close of the previous month for run_weekly
+    a = run_weekly.parse_args(WC.month_task_args("MX,CL").split())
+    assert (a.region, a.month, a.entrance) == ("MX,CL", "last", "scheduled") and run_weekly.wait_hours(a) == 8
+    st = W.parse_state({"EXISTS": "1", "XML": got["xml"], "NEXT": "2027-01-02 20:00", "LAST": "", "RESULT": "0"})
+    app._show_weekly_task({WC.TASK: None, WC.MONTH_TASK: st})
+    assert app.concil_month_head.get() == "✓ 已设置：每月 2、12 号 20:00 自动出上个月整月的。"
+    assert app.weekly_task_head.get() == "还没有设置每周自动运行。"
+    app._show_weekly_task({WC.TASK: None, WC.MONTH_TASK: None})
+    assert app.concil_month_head.get() == "还没有设置每月自动出月结。"
+    fake_tk.ANSWERS[:] = [True]
+    app.btn_concil_month_delete.invoke()
+    assert fake_tk.SHOWN[-1][0] == "showinfo"                        # nothing registered: nothing to remove
+
+
 def test_the_legacy_section_shows_only_when_this_pc_has_a_legacy_task(app):
     assert not app.legacy_section.winfo_ismapped()
     mx = {"EXISTS": "1", "STATE": "Ready", "ARGS": "--entrance scheduled", "DAY": "15", "DAYS": [15],

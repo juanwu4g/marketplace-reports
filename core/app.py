@@ -711,10 +711,11 @@ class App(object):
         ttk.Label(page, text="两件事自动做：每月的月度报表，每周的对账报表", style="Section.TLabel"
                   ).pack(anchor="w")
         # 平台和国家从 config / markets.py 来，不在这里写死：加平台、加国家不用改窗口。
-        hint(page, "每月：任务「%s」跑%s，一个跑完接着跑下一个，同一份日志。月报出完以后，美客多的"
-                   "国家接着出对账基准财务报表的月结（整月那一份），不用另外点。\n"
-                   "每周：任务「%s」出美客多的对账基准财务报表（上周 + 本月至今）。\n"
-                   "两个任务用同一把锁，不会同时跑。" % (RC.ALL_TASK, RC.platforms_text(), WC.TASK)
+        hint(page, "月度报表：任务「%s」每月跑%s，一个跑完接着跑下一个，同一份日志。月报出完以后，美客多的"
+                   "国家接着出对账基准财务报表的月结（整月那一份）。\n"
+                   "对账报表（只有美客多）：任务「%s」每周出上周 + 本月至今；任务「%s」每月出上个月整月的。\n"
+                   "这几个任务用同一把锁，不会同时跑。"
+                   % (RC.ALL_TASK, RC.platforms_text(), WC.TASK, WC.MONTH_TASK)
              ).pack(anchor="w", pady=(2, S.GAP))
 
         f = section(page, "现在是什么状态")
@@ -789,7 +790,7 @@ class App(object):
                                                     padx=(S.GAP, 0))
             self.sched_buttons.append(b)
 
-        f = section(page, "每周：对账报表")
+        f = section(page, "对账报表：每周一份，每月一份整月的")
         self.weekly_task_head = tk.StringVar(value="正在读取…" if os.name == "nt"
                                              else "计划任务只在 Windows 上能设置。")
         self.weekly_task_lbl = ttk.Label(f, textvariable=self.weekly_task_head, font=S.FONT_BOLD,
@@ -819,8 +820,44 @@ class App(object):
         self.btn_weekly_delete = ttk.Button(row, text="取消每周自动运行",
                                             command=self.do_weekly_delete)
         self.btn_weekly_delete.pack(side="left", padx=(S.GAP, 0))
-        self.weekly_task_buttons = [self.btn_weekly_install, self.btn_weekly_delete]
-        hint(f, "跑的是上面「自动跑哪些」里勾上的美客多国家（按整个国家跑）。\n"
+        # 同一种报表的每月任务：上个月整月（月结）。和上面的月度报表任务是两回事 —— 那个出的是
+        # 原来的月度报表（出完也会顺带出月结）；这个只用对账报表，可以单独排日子。
+        self.concil_month_head = tk.StringVar(value="" if os.name == "nt" else "")
+        self.concil_month_lbl = ttk.Label(f, textvariable=self.concil_month_head, font=S.FONT_BOLD,
+                                          wraplength=WRAP, justify="left")
+        self.concil_month_lbl.pack(anchor="w", pady=(S.PAD, 0))
+        self.concil_month_detail = tk.StringVar(value="")
+        hint(f, var=self.concil_month_detail).pack(anchor="w", pady=(S.SMALL, 0))
+        self.concil_days = tk.StringVar(value=", ".join(
+            str(d) for d in (s.get("concil_month_days") or WC.DEFAULT_MONTH_DAYS)))
+        self.concil_hour = tk.IntVar(value=int(s.get("concil_month_hour", WC.DEFAULT_MONTH_HOUR)))
+        self.concil_minute = tk.IntVar(value=int(s.get("concil_month_minute", WC.DEFAULT_MONTH_MINUTE)))
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(S.GAP, 0))
+        ttk.Label(row, text="每月").pack(side="left")
+        ttk.Entry(row, width=10, textvariable=self.concil_days).pack(side="left", padx=S.SMALL)
+        ttk.Label(row, text="号").pack(side="left")
+        ttk.Spinbox(row, from_=0, to=23, width=4, format="%02.0f",
+                    textvariable=self.concil_hour).pack(side="left", padx=(S.GAP, S.SMALL))
+        ttk.Label(row, text=":").pack(side="left")
+        ttk.Spinbox(row, from_=0, to=59, width=4, increment=5, format="%02.0f",
+                    textvariable=self.concil_minute).pack(side="left", padx=S.SMALL)
+        row = ttk.Frame(f)
+        row.pack(anchor="w", pady=(S.GAP, 0))
+        self.btn_concil_month_install = ttk.Button(row, text="设为每月自动出月结",
+                                                   command=self.do_concil_month_install)
+        self.btn_concil_month_install.pack(side="left")
+        self.btn_concil_month_delete = ttk.Button(row, text="取消每月自动出月结",
+                                                  command=self.do_concil_month_delete)
+        self.btn_concil_month_delete.pack(side="left", padx=(S.GAP, 0))
+        self.concil_month_state = None
+        self.weekly_task_buttons = [self.btn_weekly_install, self.btn_weekly_delete,
+                                    self.btn_concil_month_install, self.btn_concil_month_delete]
+        hint(f, "每月那一份：到点出上个月整月的对账基准财务报表（月结），只用对账报表，和月度报表那一轮"
+                "分开排。上个月在墨西哥到北京时间 1 号 14:00 才过完，所以最早排 2 号。可以写几天，比如2、12："
+                "账单关账并下载回来之前出的写“暂定”，之后那次会变成“正式”。月度报表那一轮出完月报也会"
+                "顺带出这一份，两边都开着不冲突（已下载的不重复下载）。\n"
+                "跑的是上面「自动跑哪些」里勾上的美客多国家（按整个国家跑）。\n"
                 "要等上一周在当地过完：墨西哥的周日在北京时间周一 14:00 结束，所以排在周一晚上"
                 "或周二凌晨。到点时月度那一轮还在跑，它会等那一轮结束再跑（最多等 8 小时）。"
                 "别排在每月那一轮开始前的一两个小时里：它没跑完，月度那一轮会被跳过。"
@@ -1651,13 +1688,15 @@ class App(object):
     def refresh_weekly_task(self):
         if os.name != "nt":
             return
-        self._work(lambda: W.task_states([WC.TASK]), self._show_weekly_task, lock=False)
+        self._work(lambda: W.task_states([WC.TASK, WC.MONTH_TASK]), self._show_weekly_task,
+                   lock=False)
 
     def _show_weekly_task(self, states):
         if isinstance(states, tuple):                    # ("err", 说明)
             self.weekly_task_head.set("读不到计划任务的状态：%s" % states[1])
             self.weekly_task_lbl.configure(foreground=S.FG["bad"])
             return
+        self._show_concil_month(states.get(WC.MONTH_TASK))
         st = states.get(WC.TASK)
         self.weekly_state, self.weekly_task_known = st, True
         if not st:
@@ -1681,16 +1720,94 @@ class App(object):
         except (ValueError, TypeError):
             pass
 
-    def do_weekly_install(self):
-        if not os.path.exists(WC.RUNNER_CMD):
-            messagebox.showerror("程序文件不全", "找不到 run_weekly.cmd：\n%s" % WC.RUNNER_CMD)
+    def _show_concil_month(self, st):
+        """对账报表的每月任务（上个月整月）的现状。"""
+        self.concil_month_state = st
+        if not st:
+            self.concil_month_head.set("还没有设置每月自动出月结。")
+            self.concil_month_lbl.configure(foreground=S.FG["warn"])
+            self.concil_month_detail.set("")
             return
-        # 范围 = 这一页「自动跑哪些」里勾上的美客多国家（别的平台没有对账报表），按整个国家跑。
+        self.concil_month_head.set("✓ 已设置：%s 自动出上个月整月的。" % WC.month_task_when(st))
+        self.concil_month_lbl.configure(foreground=S.FG["good"])
+        reg = WC.args_region(st.get("ARGS"))
+        self.concil_month_detail.set("会跑：%s\n下次：%s\n上次：%s —— %s" % (
+            SC.scope_text(SC.from_region_arg(reg, self.weekly_tree), self.weekly_tree),
+            st.get("NEXT") or "还没排上", st.get("LAST") or "还没跑过",
+            RC.task_verdict(st.get("RESULT"))))
+        try:
+            if st.get("DAYS"):
+                self.concil_days.set(", ".join(str(d) for d in st["DAYS"]))
+            h, m = st.get("TIME", "").split(":")
+            self.concil_hour.set(int(h))
+            self.concil_minute.set(int(m))
+        except (ValueError, TypeError):
+            pass
+
+    def _concil_scope(self, title):
+        """这一页「自动跑哪些」里勾上的美客多国家（别的平台没有对账报表），按整个国家跑：
+        (--region, 勾选) 或 (None, None)（并提示）。"""
         ticked = SC.normalize(self.sched_picker.selection(), self.tree)
         whole = collections.OrderedDict((u, None) for u in ticked if SC.find(self.weekly_tree, u))
         region = SC.region_arg(whole, self.weekly_tree)
         if not region:
-            messagebox.showwarning("设为每周自动运行", "「自动跑哪些」里一个美客多的国家都没勾。")
+            messagebox.showwarning(title, "「自动跑哪些」里一个美客多的国家都没勾。")
+            return None, None
+        return region, whole
+
+    def do_concil_month_install(self):
+        title = "设为每月自动出月结"
+        if not os.path.exists(WC.RUNNER_CMD):
+            messagebox.showerror("程序文件不全", "找不到 run_weekly.cmd：\n%s" % WC.RUNNER_CMD)
+            return
+        try:
+            days = RC.parse_days(self.concil_days.get())
+        except ValueError as e:
+            messagebox.showwarning(title, "「每月几号」写得不对：%s" % e)
+            return
+        region, whole = self._concil_scope(title)
+        if not region:
+            return
+        h, m = self.concil_hour.get(), self.concil_minute.get()
+        early = "\n注意：1 号那天上个月在美洲还没过完，那一次会取不到整月的报表。\n" if 1 in days else ""
+        if not messagebox.askokcancel(
+                title,
+                "以后每月 %s 号 %02d:%02d，这台电脑会自己出上个月整月的对账基准财务报表（月结）：\n"
+                "%s（每个国家的全部店铺）。\n%s\n"
+                "那时候电脑必须开着、已经登录、没睡着、没锁屏；跑的时候会重开紫鸟，"
+                "这些店不能有人在用。\n\n继续？"
+                % (RC.days_text(days), h, m, SC.scope_text(whole, self.weekly_tree), early)):
+            return
+        E.update_settings(concil_month_days=days, concil_month_hour=h, concil_month_minute=m,
+                          out_dir=self._out_dir())
+        args = WC.month_task_args(region)
+        self.log_op("")
+        self.log_op("正在登记「%s」：每月 %s 号 %02d:%02d（%s）"
+                    % (WC.MONTH_TASK, RC.days_text(days), h, m, args))
+        self._work(lambda: W.install(WC.MONTH_TASK, W.task_xml(
+            args, day=days, hour=h, minute=m, runner=WC.RUNNER_CMD,
+            description=WC.MONTH_TASK_DESCRIPTION, time_limit=WC.TIME_LIMIT)),
+            lambda r: self._after_weekly_task(r, WC.MONTH_TASK), label=title)
+
+    def do_concil_month_delete(self):
+        title = "取消每月自动出月结"
+        if self.weekly_task_known and not self.concil_month_state:
+            messagebox.showinfo(title, "「%s」本来就没登记。" % WC.MONTH_TASK)
+            return
+        if not messagebox.askokcancel(
+                title,
+                "以后不再每月单独出对账报表的月结了（月度报表那一轮出完月报还是会顺带出）。\n\n"
+                "只是撤掉 Windows 里的登记 —— 程序、下载好的数据、已经出的报表都不动。\n\n确定？"):
+            return
+        self._work(lambda: W.delete_task(WC.MONTH_TASK),
+                   lambda r: self._after_weekly_task(r, WC.MONTH_TASK), label=title)
+
+    def do_weekly_install(self):
+        if not os.path.exists(WC.RUNNER_CMD):
+            messagebox.showerror("程序文件不全", "找不到 run_weekly.cmd：\n%s" % WC.RUNNER_CMD)
+            return
+        region, whole = self._concil_scope("设为每周自动运行")
+        if not region:
             return
         day = WC.weekday_name(self.weekly_day.get())
         h, m = self.weekly_hour.get(), self.weekly_minute.get()
@@ -1723,19 +1840,22 @@ class App(object):
         self._work(lambda: W.delete_task(WC.TASK), self._after_weekly_task,
                    label="取消每周自动运行")
 
-    def _after_weekly_task(self, r):
+    def _after_weekly_task(self, r, task=None):
+        task = task or WC.TASK
+        head, lbl = ((self.concil_month_head, self.concil_month_lbl) if task == WC.MONTH_TASK
+                     else (self.weekly_task_head, self.weekly_task_lbl))
         if isinstance(r, tuple) and r and r[0] == "err":
-            self.weekly_task_head.set("✗ %s" % r[1])
-            self.weekly_task_lbl.configure(foreground=S.FG["bad"])
+            head.set("✗ %s" % r[1])
+            lbl.configure(foreground=S.FG["bad"])
             self.log_op("✗ %s" % r[1], "bad")
             return
         rc, out = r
         if rc == 0:
-            self.log_op("✓ 「%s」已更新。" % WC.TASK, "good")
+            self.log_op("✓ 「%s」已更新。" % task, "good")
         else:
-            self.weekly_task_head.set("✗ 没成功（错误码 %s）。详细原因在下面的操作记录里。" % rc)
-            self.weekly_task_lbl.configure(foreground=S.FG["bad"])
-            self.log_op("✗ 「%s」没成功（错误码 %s）" % (WC.TASK, rc), "bad")
+            head.set("✗ 没成功（错误码 %s）。详细原因在下面的操作记录里。" % rc)
+            lbl.configure(foreground=S.FG["bad"])
+            self.log_op("✗ 「%s」没成功（错误码 %s）" % (task, rc), "bad")
             self.log_op((out or "").strip() or "(没有更多信息)", "bad")
             return
         self.refresh_weekly_task()
